@@ -31,18 +31,19 @@ static void safeSet(id obj, NSString *name, id value) {
 void SGAutoMixPlayerBridgeRegisterPlayer(id player) {
     if (!player) return;
     dispatch_block_t work = ^{
+        id target = player;
         Class esperanto = NSClassFromString(@"SPTEsperantoPlayer");
-        if (esperanto && ![player isKindOfClass:esperanto]) {
-            id inner = safeGet(player, @"player");
+        if (esperanto && ![target isKindOfClass:esperanto]) {
+            id inner = safeGet(target, @"player");
             if (inner && [inner isKindOfClass:esperanto]) {
-                player = inner;
-            } else if (![player respondsToSelector:NSSelectorFromString(@"seekTo:")] &&
-                       ![player respondsToSelector:NSSelectorFromString(@"setQueue:")]) {
+                target = inner;
+            } else if (![target respondsToSelector:NSSelectorFromString(@"seekTo:")] &&
+                       ![target respondsToSelector:NSSelectorFromString(@"setQueue:")]) {
                 return;
             }
         }
-        [sg_players() addObject:player];
-        sg_recentPlayer = player;
+        [sg_players() addObject:target];
+        sg_recentPlayer = target;
     };
     if (NSThread.isMainThread) work();
     else dispatch_async(dispatch_get_main_queue(), work);

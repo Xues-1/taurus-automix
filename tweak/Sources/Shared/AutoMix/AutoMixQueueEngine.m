@@ -129,6 +129,17 @@ void SGAutoMixEngineComputeOrder(id currentTrack, NSArray *futureTracks, BOOL pr
         NSUInteger *baseOrder = (NSUInteger *)calloc(windowCount, sizeof(NSUInteger));
         NSUInteger *optOrder = (NSUInteger *)calloc(windowCount, sizeof(NSUInteger));
         BOOL *used = (BOOL *)calloc(windowCount, sizeof(BOOL));
+        if (!baseOrder || !optOrder || !used) {
+            free(matrix);
+            free(anchorScores);
+            free(baseOrder);
+            free(optOrder);
+            free(used);
+            res.status = SGAutoMixPreflightUnavailable;
+            res.summary = @"Memory allocation failed";
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(res); });
+            return;
+        }
 
         for (NSUInteger i = 0; i < windowCount; i++) baseOrder[i] = i;
 

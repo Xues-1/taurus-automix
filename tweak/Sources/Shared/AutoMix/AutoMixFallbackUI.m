@@ -1,5 +1,6 @@
 #import "AutoMixFallbackUI.h"
 #import "Core/SGCore.h"
+#import "Settings/SGPageStyle.h"
 
 @interface SGAutoMixFallbackSheetController : UIViewController
 - (instancetype)initWithTitle:(NSString *)titleText message:(NSString *)messageText onSwitch:(void (^)(void))onSwitch;
@@ -30,8 +31,10 @@
     card.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:card];
 
-    UIVisualEffectView *glass = SGGlassFor(card, &card);
+    static char kFallbackGlassKey;
+    UIVisualEffectView *glass = SGGlassFor(card, &kFallbackGlassKey);
     glass.frame = card.bounds;
+    glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     SGShapeGlass(glass, 24.0, NO);
     glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 
@@ -61,9 +64,12 @@
     primaryCfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     primaryCfg.baseBackgroundColor = UIColor.systemGreenColor;
     primaryCfg.baseForegroundColor = UIColor.blackColor;
+    __weak typeof(self) weakSelf = self;
     UIButton *primaryBtn = [UIButton buttonWithConfiguration:primaryCfg primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-        void (^cb)(void) = self->_onSwitch;
-        [self dismissViewControllerAnimated:YES completion:^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        void (^cb)(void) = strongSelf->_onSwitch;
+        [strongSelf dismissViewControllerAnimated:YES completion:^{
             if (cb) cb();
         }];
     }]];
@@ -75,7 +81,9 @@
     cancelCfg.baseBackgroundColor = UIColor.secondarySystemFillColor;
     cancelCfg.baseForegroundColor = UIColor.labelColor;
     UIButton *cancelBtn = [UIButton buttonWithConfiguration:cancelCfg primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-        [self dismissViewControllerAnimated:YES completion:nil];
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        [strongSelf dismissViewControllerAnimated:YES completion:nil];
     }]];
     cancelBtn.translatesAutoresizingMaskIntoConstraints = NO;
 

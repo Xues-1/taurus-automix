@@ -277,10 +277,6 @@ void SGAutoMixTriggerSmartShuffle(BOOL interactive) {
     else dispatch_async(dispatch_get_main_queue(), run);
 }
 
-NSString *SGAutoMixTelemetrySummary(void) {
-    return SGAutoMixTelemetrySummary();
-}
-
 NSString *SGAutoMixShuffleStatus(void) {
     return SGAutoMixTelemetryShuffleStatus();
 }
