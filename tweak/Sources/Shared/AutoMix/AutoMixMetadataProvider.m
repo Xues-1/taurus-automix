@@ -1,8 +1,10 @@
 #import "AutoMixMetadataProvider.h"
 #import "AutoMix.h"
+#import "Core/SGLog.h"
 #import "Shared/Player/PlayerState.h"
 #import <objc/message.h>
 #include <math.h>
+#include <stdlib.h>
 
 @implementation SGAutoMixTrackFeatures
 @end
@@ -15,6 +17,76 @@ static NSCache<NSString *, SGAutoMixTrackFeatures *> *featureCache(void) {
         cache.countLimit = 512;
     });
     return cache;
+}
+
+static dispatch_queue_t cacheIOQueue(void) {
+    static dispatch_queue_t q;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        q = dispatch_queue_create("com.spotifyglass.automix.cache", DISPATCH_QUEUE_SERIAL);
+    });
+    return q;
+}
+
+static NSURL *diskCacheURL(void) {
+    NSURL *caches = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL *dir = [caches URLByAppendingPathComponent:@"spoti.pw/AutoMix" isDirectory:YES];
+    return [dir URLByAppendingPathComponent:@"features-cache.json"];
+}
+
+static NSMutableDictionary<NSString *, NSDictionary *> *diskCacheStore(void) {
+    static NSMutableDictionary<NSString *, NSDictionary *> *store;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        store = [NSMutableDictionary dictionary];
+        NSData *data = [NSData dataWithContentsOfURL:diskCacheURL()];
+        if (data.length) {
+            id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if ([obj isKindOfClass:NSDictionary.class]) {
+                [store addEntriesFromDictionary:obj];
+            }
+        }
+    });
+    return store;
+}
+
+static void persistDiskCacheAsync(void) {
+    dispatch_async(cacheIOQueue(), ^{
+        NSMutableDictionary *store = diskCacheStore();
+        if (store.count > 2000) {
+            NSArray *keys = store.allKeys;
+            NSUInteger toRemove = store.count - 1800;
+            for (NSUInteger i = 0; i < toRemove; i++) {
+                [store removeObjectForKey:keys[i]];
+            }
+        }
+        NSDictionary *snapshot = [store copy];
+        NSURL *url = diskCacheURL();
+        [NSFileManager.defaultManager createDirectoryAtURL:[url URLByDeletingLastPathComponent]
+                               withIntermediateDirectories:YES
+                                                attributes:nil
+                                                     error:nil];
+        NSData *json = [NSJSONSerialization dataWithJSONObject:snapshot options:0 error:nil];
+        if (json.length) {
+            [json writeToURL:url atomically:YES];
+        }
+    });
+}
+
+static NSURLSession *apiSession(void) {
+    static NSURLSession *session;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+        cfg.timeoutIntervalForRequest = 6.0;
+        cfg.timeoutIntervalForResource = 10.0;
+        cfg.HTTPAdditionalHeaders = @{
+            @"User-Agent": @"Taurus " @SG_VERSION,
+            @"Accept": @"application/json"
+        };
+        session = [NSURLSession sessionWithConfiguration:cfg];
+    });
+    return session;
 }
 
 static id safeCall(id obj, NSString *name) {
@@ -46,6 +118,76 @@ static NSInteger parseKey(NSDictionary *dict) {
     return (k >= 0 && k < 12) ? k : -1;
 }
 
+static NSInteger parseMode(NSDictionary *dict) {
+    double val = parseDouble(dict, @[@"audio.mode", @"automix.mode_int", @"mode"]);
+    if (!isfinite(val)) return -1;
+    NSInteger m = (NSInteger)llround(val);
+    return (m == 0 || m == 1) ? m : -1;
+}
+
+static NSString *camelotForKeyMode(NSInteger key, NSInteger mode) {
+    if (key < 0 || key >= 12 || (mode != 0 && mode != 1)) return nil;
+    static const NSInteger kMajorWheel[12] = {8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1};
+    static const NSInteger kMinorWheel[12] = {5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10};
+    NSInteger num = (mode == 1) ? kMajorWheel[key] : kMinorWheel[key];
+    return [NSString stringWithFormat:@"%ld%s", (long)num, (mode == 1) ? "B" : "A"];
+}
+
+static BOOL parseCamelot(NSString *code, NSInteger *outNum, char *outLetter) {
+    if (![code isKindOfClass:NSString.class] || code.length < 2) return NO;
+    char letter = (char)[code characterAtIndex:code.length - 1];
+    if (letter != 'A' && letter != 'B') return NO;
+    NSInteger num = [[code substringToIndex:code.length - 1] integerValue];
+    if (num < 1 || num > 12) return NO;
+    if (outNum) *outNum = num;
+    if (outLetter) *outLetter = letter;
+    return YES;
+}
+
+static NSString *spotifyTrackIDFromURI(NSString *uri) {
+    if (![uri isKindOfClass:NSString.class]) return nil;
+    if (![uri hasPrefix:@"spotify:track:"]) return nil;
+    NSString *tail = [uri substringFromIndex:14];
+    NSRange q = [tail rangeOfString:@"?"];
+    if (q.location != NSNotFound) tail = [tail substringToIndex:q.location];
+    return tail.length >= 16 ? tail : nil;
+}
+
+static void applyDiskDictToFeatures(NSDictionary *d, SGAutoMixTrackFeatures *f) {
+    if (![d isKindOfClass:NSDictionary.class] || !f) return;
+    double bpm = [d[@"bpm"] isKindOfClass:NSNumber.class] ? [d[@"bpm"] doubleValue] : NAN;
+    if (isfinite(bpm) && bpm > 0) {
+        if (!isfinite(f.fadeOutTempoBPM) || f.fadeOutTempoBPM <= 0) f.fadeOutTempoBPM = bpm;
+        if (!isfinite(f.fadeInTempoBPM) || f.fadeInTempoBPM <= 0) f.fadeInTempoBPM = bpm;
+    }
+    if (f.musicalKey < 0 && [d[@"key"] isKindOfClass:NSNumber.class]) {
+        NSInteger k = [d[@"key"] integerValue];
+        if (k >= 0 && k < 12) f.musicalKey = k;
+    }
+    if (f.musicalMode < 0 && [d[@"mode"] isKindOfClass:NSNumber.class]) {
+        NSInteger m = [d[@"mode"] integerValue];
+        if (m == 0 || m == 1) f.musicalMode = m;
+    }
+    if (!isfinite(f.energy) && [d[@"energy"] isKindOfClass:NSNumber.class]) {
+        f.energy = [d[@"energy"] doubleValue];
+    }
+    if (!isfinite(f.danceability) && [d[@"danceability"] isKindOfClass:NSNumber.class]) {
+        f.danceability = [d[@"danceability"] doubleValue];
+    }
+    if (!isfinite(f.speechiness) && [d[@"speechiness"] isKindOfClass:NSNumber.class]) {
+        f.speechiness = [d[@"speechiness"] doubleValue];
+    }
+    if (!isfinite(f.mixability) && [d[@"mixability"] isKindOfClass:NSNumber.class]) {
+        f.mixability = [d[@"mixability"] doubleValue];
+    }
+    if (!f.camelotCode.length) {
+        f.camelotCode = camelotForKeyMode(f.musicalKey, f.musicalMode);
+    }
+    if (!f.source.length && [d[@"source"] isKindOfClass:NSString.class]) {
+        f.source = d[@"source"];
+    }
+}
+
 SGAutoMixTrackFeatures *SGAutoMixFeaturesForTrack(id track) {
     if (!track) return nil;
     NSString *uri = SGURIString(safeCall(track, @"URI"));
@@ -63,6 +205,8 @@ SGAutoMixTrackFeatures *SGAutoMixFeaturesForTrack(id track) {
     f.uri = uri ?: @"";
     id title = safeCall(track, @"trackTitle");
     f.title = [title isKindOfClass:NSString.class] ? title : @"";
+    id artistName = safeCall(track, @"artistName");
+    f.artistName = [artistName isKindOfClass:NSString.class] ? artistName : @"";
     f.artistURI = SGURIString(safeCall(track, @"artistURI")) ?: @"";
     id provider = safeCall(track, @"provider");
     f.provider = [provider isKindOfClass:NSString.class] ? provider : @"";
@@ -79,12 +223,206 @@ SGAutoMixTrackFeatures *SGAutoMixFeaturesForTrack(id track) {
 
     f.mixability = parseDouble(meta, @[@"md_mixability", @"automix.mixability"]);
     f.musicalKey = parseKey(meta);
+    f.musicalMode = parseMode(meta);
     f.energy = parseDouble(meta, @[@"audio.energy", @"energy"]);
+    f.danceability = NAN;
+    f.speechiness = NAN;
+    f.camelotCode = camelotForKeyMode(f.musicalKey, f.musicalMode);
+    if (isfinite(f.fadeOutTempoBPM) && f.fadeOutTempoBPM > 0) {
+        f.source = @"native";
+    }
 
     if (uri.length) {
+        __block NSDictionary *diskEntry = nil;
+        dispatch_sync(cacheIOQueue(), ^{
+            diskEntry = diskCacheStore()[uri];
+        });
+        if (diskEntry) {
+            applyDiskDictToFeatures(diskEntry, f);
+            if (!f.source.length) f.source = @"cache";
+        }
         [featureCache() setObject:f forKey:uri];
     }
     return f;
+}
+
+static void storeResolvedFeatures(NSString *uri, double bpm, NSInteger key, NSInteger mode,
+                                  double energy, double danceability, double speechiness,
+                                  double mixability, NSString *source) {
+    if (!uri.length || !isfinite(bpm) || bpm <= 0) return;
+
+    NSMutableDictionary *entry = [NSMutableDictionary dictionary];
+    entry[@"bpm"] = @(bpm);
+    if (key >= 0 && key < 12) entry[@"key"] = @(key);
+    if (mode == 0 || mode == 1) entry[@"mode"] = @(mode);
+    if (isfinite(energy)) entry[@"energy"] = @(energy);
+    if (isfinite(danceability)) entry[@"danceability"] = @(danceability);
+    if (isfinite(speechiness)) entry[@"speechiness"] = @(speechiness);
+    if (isfinite(mixability)) entry[@"mixability"] = @(mixability);
+    if (source.length) entry[@"source"] = source;
+
+    dispatch_sync(cacheIOQueue(), ^{
+        diskCacheStore()[uri] = entry;
+    });
+
+    SGAutoMixTrackFeatures *existing = [featureCache() objectForKey:uri];
+    if (existing) {
+        applyDiskDictToFeatures(entry, existing);
+        existing.source = source;
+    }
+}
+
+static NSDictionary *syncGETJSON(NSURL *url) {
+    if (!url) return nil;
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    __block NSDictionary *result = nil;
+    NSURLSessionDataTask *task = [apiSession() dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        if (!error && data.length) {
+            NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 200;
+            if (status >= 200 && status < 300) {
+                id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                if ([obj isKindOfClass:NSDictionary.class]) {
+                    result = obj;
+                }
+            }
+        }
+        dispatch_semaphore_signal(sem);
+    }];
+    [task resume];
+    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(7.0 * NSEC_PER_SEC)));
+    return result;
+}
+
+void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks,
+                                        void (^completion)(NSUInteger totalResolved, NSUInteger reccoCount,
+                                                           NSUInteger deezerCount, NSUInteger cacheCount)) {
+    NSArray *snapshot = [tracks isKindOfClass:NSArray.class] ? [tracks copy] : @[];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSMutableArray<SGAutoMixTrackFeatures *> *needFetch = [NSMutableArray array];
+        NSMutableSet<NSString *> *seenURIs = [NSMutableSet set];
+        NSUInteger cacheCount = 0;
+
+        for (id tr in snapshot) {
+            SGAutoMixTrackFeatures *f = SGAutoMixFeaturesForTrack(tr);
+            if (!f.uri.length || [seenURIs containsObject:f.uri]) continue;
+            [seenURIs addObject:f.uri];
+            if (isfinite(f.fadeOutTempoBPM) && f.fadeOutTempoBPM > 0) {
+                cacheCount++;
+            } else {
+                [needFetch addObject:f];
+            }
+        }
+
+        __block NSUInteger reccoCount = 0;
+        __block NSUInteger deezerCount = 0;
+        NSMutableArray<SGAutoMixTrackFeatures *> *stillMissing = [NSMutableArray array];
+
+        // Tier 1: ReccoBeats batch API (up to 40 Spotify IDs per request)
+        NSMutableDictionary<NSString *, NSString *> *idToURI = [NSMutableDictionary dictionary];
+        NSMutableArray<NSString *> *ids = [NSMutableArray array];
+        for (SGAutoMixTrackFeatures *f in needFetch) {
+            NSString *tid = spotifyTrackIDFromURI(f.uri);
+            if (tid.length) {
+                idToURI[tid] = f.uri;
+                [ids addObject:tid];
+            } else {
+                [stillMissing addObject:f];
+            }
+        }
+
+        NSMutableSet<NSString *> *resolvedURIs = [NSMutableSet set];
+        for (NSUInteger offset = 0; offset < ids.count; offset += 40) {
+            NSUInteger len = MIN((NSUInteger)40, ids.count - offset);
+            NSArray<NSString *> *chunk = [ids subarrayWithRange:NSMakeRange(offset, len)];
+            NSString *urlStr = [NSString stringWithFormat:@"https://api.reccobeats.com/v1/audio-features?ids=%@",
+                                [chunk componentsJoinedByString:@","]];
+            NSDictionary *json = syncGETJSON([NSURL URLWithString:urlStr]);
+            NSArray *content = [json[@"content"] isKindOfClass:NSArray.class] ? json[@"content"] : nil;
+            for (id item in content) {
+                if (![item isKindOfClass:NSDictionary.class]) continue;
+                NSString *href = [item[@"href"] isKindOfClass:NSString.class] ? item[@"href"] : nil;
+                if (!href.length) continue;
+                NSString *tid = href.lastPathComponent;
+                NSString *uri = idToURI[tid];
+                if (!uri.length) continue;
+
+                double bpm = [item[@"tempo"] isKindOfClass:NSNumber.class] ? [item[@"tempo"] doubleValue] : NAN;
+                if (!isfinite(bpm) || bpm <= 0) continue;
+
+                NSInteger key = [item[@"key"] isKindOfClass:NSNumber.class] ? [item[@"key"] integerValue] : -1;
+                NSInteger mode = [item[@"mode"] isKindOfClass:NSNumber.class] ? [item[@"mode"] integerValue] : -1;
+                double energy = [item[@"energy"] isKindOfClass:NSNumber.class] ? [item[@"energy"] doubleValue] : NAN;
+                double dance = [item[@"danceability"] isKindOfClass:NSNumber.class] ? [item[@"danceability"] doubleValue] : NAN;
+                double speech = [item[@"speechiness"] isKindOfClass:NSNumber.class] ? [item[@"speechiness"] doubleValue] : NAN;
+
+                double mix = 0.65;
+                if (isfinite(speech) && speech > 0.66) {
+                    mix = 0.20;
+                } else if (isfinite(dance) && isfinite(energy)) {
+                    mix = MAX(0.0, MIN(1.0, 0.45 + 0.35 * dance + 0.20 * energy));
+                }
+                storeResolvedFeatures(uri, bpm, key, mode, energy, dance, speech, mix, @"reccobeats");
+                [resolvedURIs addObject:uri];
+                reccoCount++;
+            }
+        }
+
+        for (SGAutoMixTrackFeatures *f in needFetch) {
+            if (![resolvedURIs containsObject:f.uri] && spotifyTrackIDFromURI(f.uri)) {
+                [stillMissing addObject:f];
+            }
+        }
+
+        // Tier 2: Deezer public API fallback for any misses (bounded to 10 tracks per pass)
+        NSUInteger deezerCap = MIN((NSUInteger)10, stillMissing.count);
+        for (NSUInteger i = 0; i < deezerCap; i++) {
+            SGAutoMixTrackFeatures *f = stillMissing[i];
+            if (!f.title.length || !f.artistName.length) continue;
+
+            NSString *rawQuery = [NSString stringWithFormat:@"artist:\"%@\" track:\"%@\"", f.artistName, f.title];
+            NSString *encoded = [rawQuery stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet];
+            if (!encoded.length) continue;
+
+            NSString *searchStr = [NSString stringWithFormat:@"https://api.deezer.com/search?q=%@&limit=1", encoded];
+            NSDictionary *searchJSON = syncGETJSON([NSURL URLWithString:searchStr]);
+            NSArray *data = [searchJSON[@"data"] isKindOfClass:NSArray.class] ? searchJSON[@"data"] : nil;
+            NSDictionary *first = [data.firstObject isKindOfClass:NSDictionary.class] ? data.firstObject : nil;
+            NSNumber *dzID = [first[@"id"] isKindOfClass:NSNumber.class] ? first[@"id"] : nil;
+            if (!dzID) continue;
+
+            NSString *trackStr = [NSString stringWithFormat:@"https://api.deezer.com/track/%@", dzID];
+            NSDictionary *trJSON = syncGETJSON([NSURL URLWithString:trackStr]);
+            double bpm = [trJSON[@"bpm"] isKindOfClass:NSNumber.class] ? [trJSON[@"bpm"] doubleValue] : NAN;
+            if (!isfinite(bpm) || bpm <= 0) continue;
+
+            double gain = [trJSON[@"gain"] isKindOfClass:NSNumber.class] ? [trJSON[@"gain"] doubleValue] : NAN;
+            double energyProxy = isfinite(gain) ? MAX(0.1, MIN(1.0, (gain + 18.0) / 18.0)) : NAN;
+            storeResolvedFeatures(f.uri, bpm, -1, -1, energyProxy, NAN, NAN, 0.65, @"deezer");
+            deezerCount++;
+        }
+
+        if (reccoCount > 0 || deezerCount > 0) {
+            persistDiskCacheAsync();
+        }
+
+        NSUInteger total = cacheCount + reccoCount + deezerCount;
+        SGLog(@"automix: features resolved=%lu (recco=%lu deezer=%lu cache=%lu)",
+              (unsigned long)total, (unsigned long)reccoCount, (unsigned long)deezerCount, (unsigned long)cacheCount);
+
+        if (completion) {
+            completion(total, reccoCount, deezerCount, cacheCount);
+        }
+    });
+}
+
+NSString *SGAutoMixTrackFeatureLine(id track) {
+    SGAutoMixTrackFeatures *f = SGAutoMixFeaturesForTrack(track);
+    if (!f || !isfinite(f.fadeOutTempoBPM) || f.fadeOutTempoBPM <= 0) return nil;
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    [parts addObject:[NSString stringWithFormat:@"%.0f BPM", f.fadeOutTempoBPM]];
+    if (f.camelotCode.length) [parts addObject:f.camelotCode];
+    if (isfinite(f.energy)) [parts addObject:[NSString stringWithFormat:@"E %.2f", f.energy]];
+    return [parts componentsJoinedByString:@" · "];
 }
 
 static double tempoRatioDelta(double bpmA, double bpmB) {
@@ -112,20 +450,22 @@ double SGAutoMixPairCompatibilityScore(SGAutoMixTrackFeatures *from, SGAutoMixTr
     double delta = tempoRatioDelta(from.fadeOutTempoBPM, to.fadeInTempoBPM);
     if (isfinite(delta)) {
         hasSignal = YES;
-        if (delta <= 0.03) score += 0.55;
-        else if (delta <= 0.06) score += 0.40;
+        if (delta <= 0.03) score += 0.50;
+        else if (delta <= 0.06) score += 0.38;
         else if (delta <= 0.10) score += 0.20;
         else if (delta <= 0.15) score += 0.08;
     }
 
-    if (isfinite(from.mixability) && isfinite(to.mixability)) {
+    NSInteger numA = 0, numB = 0;
+    char letA = 0, letB = 0;
+    if (parseCamelot(from.camelotCode, &numA, &letA) && parseCamelot(to.camelotCode, &numB, &letB)) {
         hasSignal = YES;
-        double avg = (from.mixability + to.mixability) * 0.5;
-        if (from.mixability < 0.35 || to.mixability < 0.35) avg *= 0.4;
-        score += MAX(0.0, MIN(1.0, avg)) * 0.25;
-    }
-
-    if (from.musicalKey >= 0 && to.musicalKey >= 0) {
+        NSInteger dist = labs(numA - numB);
+        dist = MIN(dist, 12 - dist);
+        if (dist == 0 && letA == letB) score += 0.20;
+        else if ((dist == 1 && letA == letB) || (dist == 0 && letA != letB)) score += 0.15;
+        else if (dist == 2 && letA == letB) score += 0.06;
+    } else if (from.musicalKey >= 0 && to.musicalKey >= 0) {
         hasSignal = YES;
         NSInteger diff = (to.musicalKey - from.musicalKey + 12) % 12;
         if (diff == 0 || diff == 5 || diff == 7) score += 0.15;
@@ -134,8 +474,14 @@ double SGAutoMixPairCompatibilityScore(SGAutoMixTrackFeatures *from, SGAutoMixTr
 
     if (isfinite(from.energy) && isfinite(to.energy)) {
         hasSignal = YES;
-        double eDelta = fabs(from.energy - to.energy);
-        if (eDelta <= 0.25) score += 0.10;
+        if (fabs(from.energy - to.energy) <= 0.25) score += 0.10;
+    }
+
+    if (isfinite(from.mixability) && isfinite(to.mixability)) {
+        hasSignal = YES;
+        double avg = (from.mixability + to.mixability) * 0.5;
+        if (from.mixability < 0.35 || to.mixability < 0.35) avg *= 0.35;
+        score += MAX(0.0, MIN(1.0, avg)) * 0.15;
     }
 
     if (from.hasServerPlan && to.hasServerPlan) {

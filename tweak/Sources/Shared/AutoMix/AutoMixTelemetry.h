@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import "AutoMixQueueEngine.h"
 
+void SGAutoMixTelemetrySetShuffling(BOOL active);
 void SGAutoMixTelemetryRecordTransition(BOOL usedAutoMix);
 void SGAutoMixTelemetryRecordShuffle(SGAutoMixEngineResult *result, BOOL applied);
 

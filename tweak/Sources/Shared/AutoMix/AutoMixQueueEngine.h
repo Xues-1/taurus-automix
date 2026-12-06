@@ -14,6 +14,10 @@ typedef NS_ENUM(NSInteger, SGAutoMixPreflightStatus) {
 @property (nonatomic) double baselineMixableRatio;
 @property (nonatomic) double optimizedMixableRatio;
 @property (nonatomic) BOOL hasAcousticSignals;
+@property (nonatomic) BOOL orderChanged;
+@property (nonatomic) NSUInteger resolvedBPMCount;
+@property (nonatomic, copy) NSString *shortSummary;
+@property (nonatomic, copy) NSString *sourceBreakdown;
 @property (nonatomic, copy) NSString *summary;
 @property (nonatomic, copy) NSString *userMessage;
 @end

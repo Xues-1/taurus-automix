@@ -96,8 +96,6 @@ static NSDictionary<NSString *, NSNumber *> *playbackFlags(void) {
             @"ios-feature-settings.crossfade_enabled": @YES,
             @"ios-feature-settings.use_playback_settings_crossfade": @NO,
             @"playback-settings.use_playback_settings_crossfade": @NO,
-            @"ios-playlistcuration-mats.beatmatch_toggle_enabled": @YES,
-            @"ios-playlistcuration-mats.automix_track_order_context_menu_enabled": @YES,
         };
     });
     return flags;

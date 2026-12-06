@@ -3,9 +3,18 @@
 
 static NSUInteger sg_autoMixCount = 0;
 static NSUInteger sg_crossfadeCount = 0;
-static NSString *sg_shuffleStatus = @"Not run yet";
+static NSString *sg_shortShuffleStatus = @"Not run yet";
+static NSString *sg_fullShuffleStatus = @"Not run yet";
+static NSString *sg_sourceBreakdown = nil;
 static double sg_lastOptRatio = 0.0;
 static BOOL sg_hasOptRatio = NO;
+
+void SGAutoMixTelemetrySetShuffling(BOOL active) {
+    if (active) {
+        sg_shortShuffleStatus = @"Fetching BPM…";
+        [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixStatusDidChangeNotification object:nil];
+    }
+}
 
 void SGAutoMixTelemetryRecordTransition(BOOL usedAutoMix) {
     if (usedAutoMix) sg_autoMixCount++;
@@ -15,14 +24,17 @@ void SGAutoMixTelemetryRecordTransition(BOOL usedAutoMix) {
 
 void SGAutoMixTelemetryRecordShuffle(SGAutoMixEngineResult *result, BOOL applied) {
     if (!result) return;
+    sg_sourceBreakdown = result.sourceBreakdown;
     if (result.status == SGAutoMixPreflightReady) {
-        sg_shuffleStatus = applied
+        sg_shortShuffleStatus = result.shortSummary ?: (applied ? @"Optimized" : @"Ready");
+        sg_fullShuffleStatus = applied
             ? (result.summary ?: @"Queue optimized")
-            : [NSString stringWithFormat:@"%@ (not applied)", result.summary ?: @"Ready"];
+            : [NSString stringWithFormat:@"%@ (unchanged)", result.summary ?: @"Ready"];
         sg_lastOptRatio = result.optimizedMixableRatio;
         sg_hasOptRatio = result.hasAcousticSignals;
     } else {
-        sg_shuffleStatus = result.summary ?: @"Skipped";
+        sg_shortShuffleStatus = result.shortSummary ?: @"Skipped";
+        sg_fullShuffleStatus = result.summary ?: @"Skipped";
         sg_hasOptRatio = NO;
     }
     [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixStatusDidChangeNotification object:nil];
@@ -30,21 +42,24 @@ void SGAutoMixTelemetryRecordShuffle(SGAutoMixEngineResult *result, BOOL applied
 
 NSString *SGAutoMixTelemetrySummary(void) {
     NSUInteger total = sg_autoMixCount + sg_crossfadeCount;
-    if (total == 0) return @"No transitions yet";
+    if (total == 0) return @"None yet";
     double pct = (double)sg_autoMixCount * 100.0 / (double)total;
-    return [NSString stringWithFormat:@"%.0f%% AutoMix (%lu/%lu)",
+    return [NSString stringWithFormat:@"%.0f%% (%lu/%lu)",
             pct, (unsigned long)sg_autoMixCount, (unsigned long)total];
 }
 
 NSString *SGAutoMixTelemetryShuffleStatus(void) {
-    return sg_shuffleStatus;
+    return sg_shortShuffleStatus;
 }
 
 NSString *SGAutoMixTelemetryDetailsBlock(void) {
     NSMutableArray *lines = [NSMutableArray array];
     [lines addObject:@"\nSmart AutoMix Engine:"];
     [lines addObject:[NSString stringWithFormat:@"Session hit rate: %@", SGAutoMixTelemetrySummary()]];
-    [lines addObject:[NSString stringWithFormat:@"Queue optimizer: %@", sg_shuffleStatus]];
+    [lines addObject:[NSString stringWithFormat:@"Queue optimizer: %@", sg_fullShuffleStatus]];
+    if (sg_sourceBreakdown.length) {
+        [lines addObject:[NSString stringWithFormat:@"Sources: %@", sg_sourceBreakdown]];
+    }
     if (sg_hasOptRatio) {
         [lines addObject:[NSString stringWithFormat:@"Predicted mixable pairs: %.0f%%", sg_lastOptRatio * 100.0]];
     }

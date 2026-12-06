@@ -29,9 +29,10 @@ static void safeSet(id obj, NSString *name, id value) {
 }
 
 void SGAutoMixPlayerBridgeRegisterPlayer(id player) {
-    if (!player) return;
+    if (!player || player == sg_recentPlayer) return;
     dispatch_block_t work = ^{
         id target = player;
+        if (target == sg_recentPlayer) return;
         Class esperanto = NSClassFromString(@"SPTEsperantoPlayer");
         if (esperanto && ![target isKindOfClass:esperanto]) {
             id inner = safeGet(target, @"player");
@@ -141,32 +142,19 @@ void SGAutoMixPlayerBridgeApplyQueue(NSArray *reorderedFutureTracks, id queueObj
             return;
         }
 
+        if (!queueObject || ![queueObject conformsToProtocol:@protocol(NSCopying)] || !revision.length) {
+            done(NO, @"No live queue revision");
+            return;
+        }
+
         id mutableQueue = nil;
-        if (queueObject && [queueObject conformsToProtocol:@protocol(NSCopying)]) {
-            @try { mutableQueue = [queueObject copy]; } @catch (NSException *e) { mutableQueue = nil; }
-        }
-        if (!mutableQueue) {
-            Class queueCls = NSClassFromString(@"SPTPlayerQueueImplementation");
-            if (queueCls) mutableQueue = [queueCls new];
-        }
+        @try { mutableQueue = [queueObject copy]; } @catch (NSException *e) { mutableQueue = nil; }
         if (!mutableQueue || ![mutableQueue respondsToSelector:NSSelectorFromString(@"setNextTracks:")]) {
             done(NO, @"Queue object unavailable");
             return;
         }
 
         @try {
-            id state = SGPlayerState() ?: safeGet(player, @"state");
-            id currentTrack = safeGet(queueObject, @"track") ?: safeGet(state, @"track");
-            if (currentTrack && [mutableQueue respondsToSelector:NSSelectorFromString(@"setTrack:")]) {
-                safeSet(mutableQueue, @"setTrack:", currentTrack);
-            }
-            id prevTracks = safeGet(queueObject, @"prevTracks") ?: safeGet(state, @"reverse");
-            if ([prevTracks isKindOfClass:NSArray.class] && [mutableQueue respondsToSelector:NSSelectorFromString(@"setPrevTracks:")]) {
-                safeSet(mutableQueue, @"setPrevTracks:", prevTracks);
-            }
-            if (revision.length && [mutableQueue respondsToSelector:NSSelectorFromString(@"setRevision:")]) {
-                safeSet(mutableQueue, @"setRevision:", revision);
-            }
             safeSet(mutableQueue, @"setNextTracks:", reorderedFutureTracks);
 
             SEL sel3 = NSSelectorFromString(@"setQueue:options:loggingParams:");
