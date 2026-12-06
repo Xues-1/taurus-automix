@@ -42,10 +42,22 @@ UIViewController *SGAutoMixSettingsPage(void) {
     length.waitsOn = SGKeyAutoMix;
     SGModRow *status = SGStatRow(@"Current playback", ^NSString *{ return SGAutoMixStatus(); });
     status.refreshOn = SGAutoMixStatusDidChangeNotification;
+    SGModRow *hitRate = SGStatRow(@"Session hit rate", ^NSString *{ return SGAutoMixTelemetrySummary(); });
+    hitRate.refreshOn = SGAutoMixStatusDidChangeNotification;
+    SGModRow *queueStatus = SGStatRow(@"Queue optimizer", ^NSString *{ return SGAutoMixShuffleStatus(); });
+    queueStatus.refreshOn = SGAutoMixStatusDidChangeNotification;
     SGModRow *last = SGStatRow(@"Last track change", ^NSString *{
         return SGAutoMixLastTransition() ?: @"None yet this launch";
     });
     last.refreshOn = SGAutoMixStatusDidChangeNotification;
+    SGModRow *smartShuffle = SGSwitchRow(@"Smart queue shuffle", @"Reorder only the active queue for beat-matched transitions", SGKeyAutoMixSmartShuffle);
+    smartShuffle.waitsOn = SGKeyAutoMix;
+    SGModRow *preserveQueue = SGSwitchRow(@"Keep hand-queued first", @"Leave songs you manually queued at the front", SGKeyAutoMixPreserveQueue);
+    preserveQueue.waitsOn = SGKeyAutoMix;
+    SGModRow *optimize = SGActionRow(@"Optimize current queue", @"Score upcoming tracks and reorder the active queue", ^{
+        SGAutoMixTriggerSmartShuffle(YES);
+    });
+    optimize.waitsOn = SGKeyAutoMix;
     SGModRow *apply = SGActionRow(@"Apply to current playback", @"Use this style and duration for the playlist already playing", ^{
         BOOL applied = SGAutoMixApplyCurrentPlayback();
         UIViewController *top = SGTopController();
@@ -88,13 +100,13 @@ UIViewController *SGAutoMixSettingsPage(void) {
     return [[SGModPage alloc] initWithTitle:@"AutoMix"
         intro:@"Restart Spotify after enabling AutoMix, then start playback from a playlist or album. Start playback again after changing the context options."
         sections:@[
-            SGSection(nil, @[enabled, style, length]),
+            SGSection(nil, @[enabled, style, length, smartShuffle, preserveQueue]),
             SGNotedSection(@"Apply to", @[
                 contextRow(@"Playlists", SGKeyAutoMixPlaylists), contextRow(@"Albums", SGKeyAutoMixAlbums),
                 contextRow(@"Liked Songs", SGKeyAutoMixLikedSongs), contextRow(@"Artists and radio", SGKeyAutoMixRadio),
                 contextRow(@"Queued songs", SGKeyAutoMixQueue), contextRow(@"Autoplay", SGKeyAutoMixAutoplay),
             ], @"Other playback keeps Spotify's own settings. Podcasts, audiobooks, local files and ads are left alone."),
-            SGSection(@"Try it", @[apply, preview]),
-            SGSection(@"Status", @[status, last, details, config]),
+            SGSection(@"Try it", @[apply, optimize, preview]),
+            SGSection(@"Status", @[status, hitRate, queueStatus, last, details, config]),
         ] footer:@"Spotify supplies beat-matched transitions for supported songs and contexts. The selected crossfade fills gaps where no transition plan is available. Bluetooth works as local playback; a separate Spotify Connect device controls its own playback capabilities."];
 }

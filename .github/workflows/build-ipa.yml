@@ -4,14 +4,27 @@ on:
   workflow_dispatch:
     inputs:
       ipa_url:
-        description: "Direct link to a decrypted Spotify IPA"
-        required: true
+        description: "Direct link to a decrypted Spotify IPA (optional if release_tag is set)"
+        required: false
+        default: ""
+        type: string
+      release_tag:
+        description: "Private GitHub Release tag containing the decrypted Spotify IPA (used when ipa_url is empty)"
+        required: false
+        default: "base-ipa"
         type: string
       upload_method:
         description: "Where to put the result"
         default: artifacts
         type: choice
         options: [artifacts, filebin, both]
+      include_flex:
+        description: "Include FLEX inspector (make build instead of make release)"
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
 
 env:
   THEOS: ${{ github.workspace }}/theos
@@ -40,12 +53,32 @@ jobs:
           python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
 
       - name: Download IPA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p ipa
-          curl -fsSL "${{ inputs.ipa_url }}" -o ipa/spotify.ipa
+          if [ -n "${{ inputs.ipa_url }}" ]; then
+            curl -fsSL "${{ inputs.ipa_url }}" -o ipa/spotify.ipa
+          else
+            gh release download "${{ inputs.release_tag }}" --pattern "*.ipa" --dir ipa
+            FIRST_IPA="$(find ipa -maxdepth 1 -name '*.ipa' | head -n 1)"
+            if [ -z "$FIRST_IPA" ]; then
+              echo "::error::No .ipa asset found in release ${{ inputs.release_tag }}"
+              exit 1
+            fi
+            if [ "$FIRST_IPA" != "ipa/spotify.ipa" ]; then
+              mv "$FIRST_IPA" ipa/spotify.ipa
+            fi
+          fi
           case "$(file --mime-type -b ipa/spotify.ipa)" in application/zip|application/x-ios-app) ;; *) echo "::error::Not an IPA"; exit 1 ;; esac
 
-      - run: make release
+      - name: Build IPA
+        run: |
+          if [ "${{ inputs.include_flex }}" = "true" ]; then
+            make build
+          else
+            make release
+          fi
 
       - uses: actions/upload-artifact@v5
         if: inputs.upload_method != 'filebin'

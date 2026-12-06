@@ -1,5 +1,6 @@
 #import "Core/SGCore.h"
 #import "AutoMix.h"
+#import "AutoMixPlayerBridge.h"
 #import "Shared/Player/PlayerState.h"
 
 @interface SGAutoMixWatch : NSObject <SGPlayerStateObserver>
@@ -11,17 +12,58 @@
 @end
 
 %hook SPTEsperantoPlayer
+- (id)initWithClient:(id)client interceptor:(id)interceptor viewURI:(id)viewURI referrerIdentifier:(id)ref
+     featureIdentifier:(id)feat featureVersion:(id)ver timeGetter:(id)timeGetter queue:(id)queue
+    playerSubscription:(id)sub {
+    id obj = %orig;
+    SGAutoMixPlayerBridgeRegisterPlayer(obj);
+    SGAutoMixPlayerAvailable(obj);
+    return obj;
+}
+- (void)globalPlayerSubscription:(id)sub gotStateUpdate:(id)update {
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    SGAutoMixPlayerAvailable(self);
+    %orig;
+}
 - (void)addPlayerObserver:(id)observer {
     %orig;
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
     SGAutoMixPlayerAvailable(self);
 }
+- (id)playContext:(id)context options:(id)options {
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    SGAutoMixPlayerAvailable(self);
+    return %orig(SGAutoMixCopyContext(context), options);
+}
+- (id)playContext:(id)context options:(id)options viewURI:(id)uri {
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    SGAutoMixPlayerAvailable(self);
+    return %orig(SGAutoMixCopyContext(context), options, uri);
+}
 - (id)playContext:(id)context options:(id)options loggingParams:(id)logging origin:(id)origin {
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
     SGAutoMixPlayerAvailable(self);
     return %orig(SGAutoMixCopyContext(context), options, logging, origin);
 }
 - (id)executePlayCommand:(id)context options:(id)options loggingParams:(id)logging origin:(id)origin {
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
     SGAutoMixPlayerAvailable(self);
     return %orig(SGAutoMixCopyContext(context), options, logging, origin);
+}
+- (id)resume:(id)options {
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    SGAutoMixPlayerAvailable(self);
+    return %orig;
+}
+- (id)pause:(id)options {
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    SGAutoMixPlayerAvailable(self);
+    return %orig;
+}
+- (id)seekTo:(double)seconds {
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    SGAutoMixPlayerAvailable(self);
+    return %orig;
 }
 - (id)preparePlaybackOfContext:(id)context options:(id)options viewURI:(id)uri playOrigin:(id)origin {
     return %orig(SGAutoMixCopyContext(context), options, uri, origin);
@@ -78,6 +120,13 @@
     SGAutoMixPreferenceChanged(self, @"time", @(value));
     %orig;
     SGAutoMixPreferencesAvailable(self);
+}
+%end
+
+%hook _TtC23NowPlaying_PlatformImpl28StatefulPlayerImplementation
+- (void)player:(id)player stateDidChange:(id)state {
+    %orig;
+    SGAutoMixPlayerBridgeRegisterPlayer(player);
 }
 %end
 

@@ -18,3 +18,5 @@ tweak/Sources/Shared/Flags/SGFlagList.m
 harness/*/build/
 vendor/*/build/
 /video
+
+ipa/
