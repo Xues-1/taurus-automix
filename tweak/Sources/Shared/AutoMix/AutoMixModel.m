@@ -37,10 +37,14 @@ BOOL SGAutoMixContextAllowed(NSString *uri) {
     if (![uri isKindOfClass:NSString.class]) return NO;
     if ([uri hasPrefix:@"context://"]) uri = [uri substringFromIndex:10];
     NSArray<NSString *> *parts = [uri componentsSeparatedByString:@":"];
-    if (parts.count < 3 || ![parts[0] isEqualToString:@"spotify"]) return NO;
+    if (parts.count < 2 || ![parts[0] isEqualToString:@"spotify"]) return NO;
     NSString *kind = parts[1];
+    if (parts.count == 2) {
+        if ([kind isEqualToString:@"collection"]) return SGFlag(SGKeyAutoMixLikedSongs, YES);
+        return NO;
+    }
     if ([kind isEqualToString:@"collection"] || [kind isEqualToString:@"user"]) {
-        if ([parts.lastObject isEqualToString:@"tracks"])
+        if ([parts.lastObject isEqualToString:@"tracks"] || [parts.lastObject isEqualToString:@"collection"])
             return SGFlag(SGKeyAutoMixLikedSongs, YES);
         if ([parts containsObject:@"playlist"]) return SGFlag(SGKeyAutoMixPlaylists, YES);
         return NO;

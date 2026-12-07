@@ -103,7 +103,7 @@ void SGAutoMixPlayerBridgeFetchQueue(void (^completion)(id currentTrack, NSArray
         });
 
         @try {
-            void (^cb)(id, NSError *) = ^(id queueObj, NSError *error) {
+            void (^cb)(id) = ^(id queueObj) {
                 id qTrack = safeGet(queueObj, @"track") ?: currentTrack;
                 id nextTracks = safeGet(queueObj, @"nextTracks");
                 if (![nextTracks isKindOfClass:NSArray.class]) {
@@ -158,20 +158,49 @@ void SGAutoMixPlayerBridgeApplyQueue(NSArray *reorderedFutureTracks, id queueObj
         @try {
             safeSet(mutableQueue, @"setNextTracks:", reorderedFutureTracks);
 
-            SEL sel3 = NSSelectorFromString(@"setQueue:options:loggingParams:");
-            SEL sel2 = NSSelectorFromString(@"setQueue:options:");
             SEL sel1 = NSSelectorFromString(@"setQueue:");
-            if ([player respondsToSelector:sel3]) {
-                ((id (*)(id, SEL, id, id, id))objc_msgSend)(player, sel3, mutableQueue, nil, nil);
-                done(YES, @"Active queue reordered");
+            SEL sel2 = NSSelectorFromString(@"setQueue:options:");
+            SEL sel3 = NSSelectorFromString(@"setQueue:options:loggingParams:");
+            id task = nil;
+            if ([player respondsToSelector:sel1]) {
+                task = ((id (*)(id, SEL, id))objc_msgSend)(player, sel1, mutableQueue);
             } else if ([player respondsToSelector:sel2]) {
-                ((id (*)(id, SEL, id, id))objc_msgSend)(player, sel2, mutableQueue, nil);
-                done(YES, @"Active queue reordered");
-            } else if ([player respondsToSelector:sel1]) {
-                ((id (*)(id, SEL, id))objc_msgSend)(player, sel1, mutableQueue);
-                done(YES, @"Active queue reordered");
+                task = ((id (*)(id, SEL, id, id))objc_msgSend)(player, sel2, mutableQueue, nil);
+            } else if ([player respondsToSelector:sel3]) {
+                task = ((id (*)(id, SEL, id, id, id))objc_msgSend)(player, sel3, mutableQueue, nil, nil);
             } else {
                 done(NO, @"Player does not expose setQueue");
+                return;
+            }
+
+            SEL addCb = NSSelectorFromString(@"addCallback:on:");
+            SEL addErr = NSSelectorFromString(@"addErrorCallback:on:");
+            if (task && [task respondsToSelector:addCb] && [task respondsToSelector:addErr]) {
+                __block BOOL settled = NO;
+                void (^settle)(BOOL, NSString *) = ^(BOOL ok, NSString *msg) {
+                    dispatch_block_t fire = ^{
+                        if (settled) return;
+                        settled = YES;
+                        done(ok, msg);
+                    };
+                    if (NSThread.isMainThread) fire();
+                    else dispatch_async(dispatch_get_main_queue(), fire);
+                };
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    settle(YES, @"Active queue reordered");
+                });
+                void (^onOK)(id) = ^(id res) {
+                    settle(YES, @"Active queue reordered");
+                };
+                void (^onErr)(NSError *) = ^(NSError *err) {
+                    NSString *msg = err.localizedDescription ?: @"setQueue rejected";
+                    SGLog(@"automix: setQueue SPTask error: %@", msg);
+                    settle(NO, msg);
+                };
+                ((id (*)(id, SEL, id, id))objc_msgSend)(task, addCb, onOK, dispatch_get_main_queue());
+                ((id (*)(id, SEL, id, id))objc_msgSend)(task, addErr, onErr, dispatch_get_main_queue());
+            } else {
+                done(YES, @"Active queue reordered");
             }
         } @catch (NSException *exception) {
             SGLog(@"automix: applyQueue failed: %@", exception.reason);

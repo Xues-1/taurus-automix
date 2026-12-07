@@ -19,7 +19,7 @@ static NSUInteger sg_shuffleGeneration;
 static NSString *sg_applied;
 static NSString *sg_lastShuffledContextURI;
 static NSString *sg_promptedContextURI;
-static NSString *sg_status = @"Waiting for Spotify's player";
+static NSString *sg_status = @"Waiting for player";
 static NSString *sg_lastTransition, *sg_lastTrackURI, *sg_lastEngine;
 static NSString *const kSavedPreferences = @"spotifyglass.automix.savedPreferences";
 
@@ -113,16 +113,16 @@ static void apply(void) {
     if (sg_writing) return;
     if (!SGAutoMixEnabled()) {
         restorePreferences();
-        setStatus(@"Off · Spotify's playback settings");
+        setStatus(@"Off");
         return;
     }
-    if (!sg_state) { setStatus(@"Waiting for Spotify's player"); return; }
+    if (!sg_state) { setStatus(@"Waiting for player"); return; }
     if (!eligibleState(sg_state)) {
         restorePreferences();
-        setStatus(@"Spotify's settings · outside selected music contexts");
+        setStatus(@"Outside music");
         return;
     }
-    if (!available(sg_preferences)) { setStatus(@"Waiting for Spotify's playback preferences"); return; }
+    if (!available(sg_preferences)) { setStatus(@"Waiting for prefs"); return; }
     id track = get(sg_state, @"track");
     id future = get(sg_state, @"future");
     id nextTrack = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
@@ -142,12 +142,19 @@ static void apply(void) {
                 @"crossfade": @(readBool(sg_preferences, @"audioCrossfade")), @"time": @(readTime(sg_preferences))};
             [NSUserDefaults.standardUserDefaults setObject:saved forKey:kSavedPreferences];
         }
-        if (!writePreferences(beat, fade, time)) { setStatus(@"Spotify's playback preferences unavailable"); return; }
+        if (!writePreferences(beat, fade, time)) { setStatus(@"Prefs unavailable"); return; }
         sg_applied = signature;
     }
-    if (beat && planned) setStatus(@"Next transition · Spotify plan");
-    else if (beat) setStatus([NSString stringWithFormat:@"Next · %ld s (%@)", (long)blendSecs, blendReason ?: @"crossfade"]);
-    else setStatus([NSString stringWithFormat:@"Next transition · %ld s crossfade", (long)blendSecs]);
+    if (beat && planned) setStatus(@"Spotify plan");
+    else if (beat) {
+        NSString *tag = @"crossfade";
+        if ([blendReason containsString:@"harmonic"]) tag = @"harmonic";
+        else if ([blendReason containsString:@"tempo match"] || [blendReason containsString:@"close tempo"]) tag = @"tempo match";
+        else if ([blendReason containsString:@"short"]) tag = @"short blend";
+        setStatus([NSString stringWithFormat:@"%lds · %@", (long)blendSecs, tag]);
+    } else {
+        setStatus([NSString stringWithFormat:@"%lds · crossfade", (long)blendSecs]);
+    }
 }
 
 void SGAutoMixPlayerAvailable(id player) {
@@ -184,6 +191,7 @@ BOOL SGAutoMixPreviewTransition(void) {
     double duration = ((double (*)(id, SEL))objc_msgSend)(sg_state, durationSelector);
     if (!isfinite(duration) || duration <= 15) return NO;
     ((id (*)(id, SEL, double))objc_msgSend)(player, seekSelector, duration - 15);
+    SGAutoMixTempoEngineTickState(sg_state);
     return YES;
 }
 
@@ -214,6 +222,7 @@ void SGAutoMixPlayerStateChanged(id state) {
     sg_state = state;
     // A track change reports the outgoing selection, not proof of an audible mix.
     if (SGAutoMixEnabled() && eligibleState(state)) {
+        SGAutoMixTempoEngineTickState(state);
         id track = get(state, @"track");
         NSString *uri = SGURIString(get(track, @"URI"));
         if (uri.length && sg_lastTrackURI.length && ![uri isEqualToString:sg_lastTrackURI]) {
@@ -237,7 +246,6 @@ void SGAutoMixPlayerStateChanged(id state) {
             && ctxURI.length && ![ctxURI isEqualToString:sg_lastShuffledContextURI]) {
             SGAutoMixTriggerSmartShuffle(NO);
         }
-        SGAutoMixTempoEngineTickState(state);
     } else {
         sg_lastTrackURI = nil;
         sg_lastEngine = nil;
@@ -268,6 +276,7 @@ void SGAutoMixTriggerSmartShuffle(BOOL interactive) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             if (sg_shuffling && sg_shuffleGeneration == gen) {
                 sg_shuffling = NO;
+                SGAutoMixTelemetrySetShuffling(NO);
                 SGLog(@"automix: smart shuffle watchdog reset after 12s");
             }
         });
@@ -282,6 +291,7 @@ void SGAutoMixTriggerSmartShuffle(BOOL interactive) {
                             sg_shuffling = NO;
                             SGAutoMixTelemetryRecordShuffle(result, applied, reason);
                             SGLog(@"automix: smart shuffle applied=%d (%@)", applied, reason ?: @"ok");
+                            if (applied) SGAutoMixTempoEngineTickState(SGPlayerState() ?: sg_state);
                             apply();
                         });
                     } else {

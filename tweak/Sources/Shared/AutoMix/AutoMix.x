@@ -28,6 +28,22 @@
     SGAutoMixPlayerBridgeRegisterPlayer(self);
     return %orig(SGAutoMixCopyContext(context), options, uri);
 }
+- (id)playContext:(id)context options:(id)options loggingParams:(id)logging {
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    return %orig(SGAutoMixCopyContext(context), options, logging);
+}
+- (id)playContext:(id)context options:(id)options loggingParams:(id)logging viewURI:(id)uri {
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    return %orig(SGAutoMixCopyContext(context), options, logging, uri);
+}
+- (id)playContext:(id)context options:(id)options externalReferrer:(id)referrer {
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    return %orig(SGAutoMixCopyContext(context), options, referrer);
+}
+- (id)playContext:(id)context options:(id)options origin:(id)origin {
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    return %orig(SGAutoMixCopyContext(context), options, origin);
+}
 - (id)playContext:(id)context options:(id)options loggingParams:(id)logging origin:(id)origin {
     SGAutoMixPlayerBridgeRegisterPlayer(self);
     return %orig(SGAutoMixCopyContext(context), options, logging, origin);

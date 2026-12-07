@@ -67,9 +67,15 @@ static NSString *keyOf(SPTPlayerState *state) {
     NSDictionary *metadata = [state.track.metadata isKindOfClass:NSDictionary.class] ? state.track.metadata : nil;
     NSString *canvas = [metadata[@"canvas.url"] isKindOfClass:NSString.class] ? metadata[@"canvas.url"] : @"";
     NSString *kind = [metadata[@"canvas.type"] isKindOfClass:NSString.class] ? metadata[@"canvas.type"] : @"";
-    return [NSString stringWithFormat:@"%@|%@|%d%d%d%d|%@|%@", SGURIString(state.track.URI), SGURIString(state.contextURI),
+    id future = [state respondsToSelector:@selector(future)] ? state.future : nil;
+    id nextTrack = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
+    NSString *nextURI = [nextTrack respondsToSelector:@selector(URI)] ? (SGURIString([nextTrack URI]) ?: @"") : @"";
+    SEL revSel = NSSelectorFromString(@"queueRevision");
+    id revObj = [state respondsToSelector:revSel] ? ((id (*)(id, SEL))objc_msgSend)(state, revSel) : nil;
+    NSString *rev = [revObj isKindOfClass:NSString.class] ? revObj : @"";
+    return [NSString stringWithFormat:@"%@|%@|%d%d%d%d|%@|%@|%@|%@", SGURIString(state.track.URI), SGURIString(state.contextURI),
             state.isPaused, state.isPlaying, [state respondsToSelector:@selector(isLoading)] && state.isLoading, shuffling,
-            canvas, kind];
+            canvas, kind, nextURI, rev];
 }
 
 static void publish(SPTPlayerState *state) {

@@ -38,6 +38,7 @@ static NSURL *diskCacheURL(void) {
 static os_unfair_lock sg_diskLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableDictionary<NSString *, NSDictionary *> *sg_diskMirror;
 static BOOL sg_diskLoaded = NO;
+static BOOL sg_diskReady = NO;
 
 static void ensureDiskMirrorLoadedAsync(void) {
     os_unfair_lock_lock(&sg_diskLock);
@@ -51,13 +52,21 @@ static void ensureDiskMirrorLoadedAsync(void) {
 
     dispatch_async(cacheIOQueue(), ^{
         NSData *data = [NSData dataWithContentsOfURL:diskCacheURL()];
-        if (!data.length) return;
-        id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        if (![obj isKindOfClass:NSDictionary.class]) return;
+        id obj = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
         os_unfair_lock_lock(&sg_diskLock);
-        [sg_diskMirror addEntriesFromDictionary:obj];
+        if ([obj isKindOfClass:NSDictionary.class]) {
+            [sg_diskMirror addEntriesFromDictionary:obj];
+        }
+        sg_diskReady = YES;
         os_unfair_lock_unlock(&sg_diskLock);
     });
+}
+
+static BOOL isDiskMirrorReady(void) {
+    os_unfair_lock_lock(&sg_diskLock);
+    BOOL ready = sg_diskReady;
+    os_unfair_lock_unlock(&sg_diskLock);
+    return ready;
 }
 
 static NSDictionary *readDiskMirrorEntry(NSString *uri) {
@@ -278,7 +287,9 @@ SGAutoMixTrackFeatures *SGAutoMixFeaturesForTrack(id track) {
             applyDiskDictToFeatures(diskEntry, f);
             if (!f.source.length) f.source = @"cache";
         }
-        [featureCache() setObject:f forKey:uri];
+        if ((isfinite(f.fadeOutTempoBPM) && f.fadeOutTempoBPM > 0) || isDiskMirrorReady()) {
+            [featureCache() setObject:f forKey:uri];
+        }
     }
     return f;
 }
@@ -333,6 +344,8 @@ void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks,
                                                            NSUInteger deezerCount, NSUInteger cacheCount)) {
     NSArray *snapshot = [tracks isKindOfClass:NSArray.class] ? [tracks copy] : @[];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        ensureDiskMirrorLoadedAsync();
+        dispatch_sync(cacheIOQueue(), ^{});
         NSMutableArray<SGAutoMixTrackFeatures *> *needFetch = [NSMutableArray array];
         NSMutableSet<NSString *> *seenURIs = [NSMutableSet set];
         NSUInteger cacheCount = 0;

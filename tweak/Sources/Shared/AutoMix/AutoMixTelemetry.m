@@ -14,6 +14,9 @@ void SGAutoMixTelemetrySetShuffling(BOOL active) {
     if (active) {
         sg_shortShuffleStatus = @"Fetching BPM…";
         [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixStatusDidChangeNotification object:nil];
+    } else if ([sg_shortShuffleStatus isEqualToString:@"Fetching BPM…"]) {
+        sg_shortShuffleStatus = @"Timed out";
+        [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixStatusDidChangeNotification object:nil];
     }
 }
 
