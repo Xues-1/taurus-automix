@@ -31,7 +31,7 @@ static SGEchoFormat sg_hwFormat;
 // Pre-allocated static DSP buffers (render thread only, zero heap allocation)
 static float sg_echoBuf[2][kSGEchoRingFrames];
 static uint32_t sg_writeIdx = 0;
-static uint32_t sg_tailRemainingFrames = 0;
+static atomic_uint sg_tailRemainingFrames = 0;
 static float sg_hpState[2];
 static float sg_lpState[2];
 static float sg_scratch[2][kSGEchoMaxFrames];
@@ -118,7 +118,7 @@ static OSStatus rendered(void *refCon, AudioUnitRenderActionFlags *flags, const 
         memset(sg_hpState, 0, sizeof(sg_hpState));
         memset(sg_lpState, 0, sizeof(sg_lpState));
         sg_writeIdx = 0;
-        sg_tailRemainingFrames = 0;
+        atomic_store_explicit(&sg_tailRemainingFrames, 0, memory_order_relaxed);
     }
 
     // Sample-accurate countdown on the audio thread (zero NSTimer jitter)
@@ -141,8 +141,8 @@ static OSStatus rendered(void *refCon, AudioUnitRenderActionFlags *flags, const 
         atomic_store_explicit(&sg_framesUntilSwitch, untilSw, memory_order_relaxed);
         if (untilSw == 0) {
             mode = SGEchoModeEchoTail;
+            atomic_store_explicit(&sg_tailRemainingFrames, (uint32_t)(sr * 2.4), memory_order_relaxed);
             atomic_store_explicit(&sg_mode, mode, memory_order_release);
-            sg_tailRemainingFrames = (uint32_t)(sr * 2.4);
         }
     }
 
@@ -170,7 +170,6 @@ static OSStatus rendered(void *refCon, AudioUnitRenderActionFlags *flags, const 
     const float feedback = 0.52f;
     const float wetLevel = 0.38f;
     BOOL capturing = (mode == SGEchoModeCapturing);
-    float peakTail = 0.0f;
 
     for (UInt32 i = 0; i < frames; i++) {
         uint32_t wIdx = (sg_writeIdx + i) % kSGEchoRingFrames;
@@ -194,8 +193,6 @@ static OSStatus rendered(void *refCon, AudioUnitRenderActionFlags *flags, const 
             if (!capturing) {
                 // Track B enters 100% dry and unfiltered; only Track A's decaying echo tail is summed underneath
                 float wet = sg_echoBuf[c][rIdx] * wetLevel;
-                float absW = fabsf(wet);
-                if (absW > peakTail) peakTail = absW;
                 float out = dry + wet;
                 if (out > 0.98f) out = 0.98f + 0.02f * tanhf((out - 0.98f) / 0.02f);
                 else if (out < -0.98f) out = -0.98f + 0.02f * tanhf((out + 0.98f) / 0.02f);
@@ -206,9 +203,10 @@ static OSStatus rendered(void *refCon, AudioUnitRenderActionFlags *flags, const 
     sg_writeIdx = (sg_writeIdx + frames) % kSGEchoRingFrames;
 
     if (!capturing) {
-        if (sg_tailRemainingFrames > frames) sg_tailRemainingFrames -= frames;
-        else sg_tailRemainingFrames = 0;
-        if (sg_tailRemainingFrames == 0 || peakTail < 1e-3f) {
+        uint32_t rem = atomic_load_explicit(&sg_tailRemainingFrames, memory_order_relaxed);
+        rem = (rem > frames) ? (rem - frames) : 0;
+        atomic_store_explicit(&sg_tailRemainingFrames, rem, memory_order_relaxed);
+        if (rem == 0) {
             atomic_store_explicit(&sg_mode, SGEchoModeIdle, memory_order_release);
         }
         if (!direct) {
@@ -259,7 +257,7 @@ void SGAutoMixEchoOutDSPOnTrackSwitch(void) {
         double sr = 0;
         memcpy(&sr, &rateBits, sizeof sr);
         if (sr <= 0) sr = 44100.0;
-        sg_tailRemainingFrames = (uint32_t)(sr * 2.4);
+        atomic_store_explicit(&sg_tailRemainingFrames, (uint32_t)(sr * 2.4), memory_order_relaxed);
         atomic_store_explicit(&sg_mode, SGEchoModeEchoTail, memory_order_release);
     } else if (mode == SGEchoModeArmed) {
         atomic_store_explicit(&sg_mode, SGEchoModeIdle, memory_order_release);

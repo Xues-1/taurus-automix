@@ -39,7 +39,8 @@ BOOL SGAutoMixRuntimeABISupported(void) {
         !sg_methodMatches(class_getInstanceMethod(prefsCls, @selector(audioCrossfade)), "c", @[])) return NO;
     if (!sg_methodMatches(class_getInstanceMethod(prefsCls, @selector(audioCrossfadeTime)), "q", @[]) &&
         !sg_methodMatches(class_getInstanceMethod(prefsCls, @selector(audioCrossfadeTime)), "i", @[])) return NO;
-    if (!sg_methodMatches(class_getInstanceMethod(espClient, @selector(play:onResponse:)), "@", @[@"@", @"@"])) return NO;
+    if (!sg_methodMatches(class_getInstanceMethod(espClient, @selector(play:onResponse:)), "@", @[@"@", @"@"]) &&
+        !sg_methodMatches(class_getInstanceMethod(espClient, @selector(play:onResponse:)), "v", @[@"@", @"@"])) return NO;
     return YES;
 }
 

@@ -10,6 +10,60 @@
 @implementation SGAutoMixTrackFeatures
 @end
 
+@interface SGDeezerPump : NSObject
+@property (nonatomic, strong) NSLock *lock;
+@property (nonatomic, copy) NSArray<SGAutoMixTrackFeatures *> *items;
+@property (nonatomic) NSUInteger nextIndex;
+@property (nonatomic) NSUInteger active;
+@property (nonatomic) NSUInteger hits;
+@property (nonatomic) BOOL finished;
+@property (nonatomic, copy) void (^onDone)(NSUInteger hits);
+- (void)start;
+@end
+
+@implementation SGDeezerPump
+- (void)finishIfNeeded {
+    [self.lock lock];
+    if (self.finished) {
+        [self.lock unlock];
+        return;
+    }
+    self.finished = YES;
+    NSUInteger h = self.hits;
+    void (^done)(NSUInteger) = self.onDone;
+    self.onDone = nil;
+    [self.lock unlock];
+    if (done) done(h);
+}
+
+- (void)start {
+    [self.lock lock];
+    if (self.finished) {
+        [self.lock unlock];
+        return;
+    }
+    while (self.active < 4 && self.nextIndex < self.items.count) {
+        SGAutoMixTrackFeatures *item = self.items[self.nextIndex++];
+        self.active++;
+        [self.lock unlock];
+        extern void SGAutoMixAsyncFetchDeezerOne(SGAutoMixTrackFeatures *f, void (^completion)(BOOL hit));
+        SGAutoMixAsyncFetchDeezerOne(item, ^(BOOL hit) {
+            [self.lock lock];
+            if (hit) self.hits++;
+            if (self.active > 0) self.active--;
+            BOOL doneNow = (self.nextIndex >= self.items.count && self.active == 0);
+            [self.lock unlock];
+            if (doneNow) [self finishIfNeeded];
+            else [self start];
+        });
+        [self.lock lock];
+    }
+    BOOL emptyDone = (self.nextIndex >= self.items.count && self.active == 0);
+    [self.lock unlock];
+    if (emptyDone) [self finishIfNeeded];
+}
+@end
+
 static NSCache<NSString *, SGAutoMixTrackFeatures *> *featureCache(void) {
     static NSCache<NSString *, SGAutoMixTrackFeatures *> *cache;
     static dispatch_once_t once;
@@ -354,7 +408,7 @@ static void asyncFetchReccoBeatsBatch(NSArray<SGAutoMixTrackFeatures *> *batch,
     });
 }
 
-static void asyncFetchDeezerOne(SGAutoMixTrackFeatures *f, void (^completion)(BOOL hit)) {
+void SGAutoMixAsyncFetchDeezerOne(SGAutoMixTrackFeatures *f, void (^completion)(BOOL hit)) {
     if (!f || !f.title.length) {
         if (completion) completion(NO);
         return;
@@ -470,43 +524,17 @@ void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks,
                 return;
             }
 
-            // Rate-capped to at most 4 concurrent async Deezer lookups
-            __block NSUInteger nextIndex = 0;
-            __block NSUInteger active = 0;
-            void (^__block pumpNext)(void) = nil;
-            __block __weak void (^weakPump)(void) = nil;
-
-            pumpNext = ^{
+            // Rate-capped to at most 4 concurrent async Deezer lookups without retain cycles
+            SGDeezerPump *pump = [SGDeezerPump new];
+            pump.lock = stateLock;
+            pump.items = stillMissing;
+            pump.onDone = ^(NSUInteger dHits) {
                 [stateLock lock];
-                if (finished) {
-                    [stateLock unlock];
-                    return;
-                }
-                while (active < 4 && nextIndex < stillMissing.count) {
-                    SGAutoMixTrackFeatures *item = stillMissing[nextIndex++];
-                    active++;
-                    [stateLock unlock];
-                    asyncFetchDeezerOne(item, ^(BOOL hit) {
-                        [stateLock lock];
-                        if (hit) deezerHits++;
-                        active--;
-                        BOOL doneNow = (nextIndex >= stillMissing.count && active == 0);
-                        [stateLock unlock];
-                        if (doneNow) {
-                            finishOnce();
-                        } else {
-                            void (^nextBlock)(void) = weakPump;
-                            if (nextBlock) nextBlock();
-                        }
-                    });
-                    [stateLock lock];
-                }
-                BOOL emptyDone = (nextIndex >= stillMissing.count && active == 0);
+                deezerHits = dHits;
                 [stateLock unlock];
-                if (emptyDone) finishOnce();
+                finishOnce();
             };
-            weakPump = pumpNext;
-            pumpNext();
+            [pump start];
         });
     });
 }
