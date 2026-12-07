@@ -29,4 +29,7 @@ extern const CGFloat SGRHeaderInfoTitleRise;  // 56, of the content over the pic
                     add:(UIView *)add playColor:(UIColor *)playColor;
 // The height the content wants at `width`, from the top of the title to the bottom of the description.
 - (CGFloat)contentHeightForWidth:(CGFloat)width;
+- (CGFloat)titleHeightForWidth:(CGFloat)width;
+@property (nonatomic) CGFloat pinnedTop;
+@property (nonatomic) BOOL largeTitle;
 @end

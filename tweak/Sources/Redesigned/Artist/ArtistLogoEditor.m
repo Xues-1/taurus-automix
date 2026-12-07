@@ -2,6 +2,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "ArtistLogoBinding.h"
 #import "Core/SGCore.h"
+#import "Settings/SGPageStyle.h"
 #import "Shared/AnimatedArtwork/SGArtistLogoMedia.h"
 
 static NSString *chooseTitle(void) { return SGL(@"settings.artist.logo.choose", @"Choose Logo"); }

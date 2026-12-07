@@ -331,6 +331,11 @@ static BOOL setText(UILabel *label, NSString *text) {
     return kCardAbove + ceil([_card sizeThatFits:CGSizeMake([self cardWidthForWidth:width], CGFLOAT_MAX)].height);
 }
 
+- (CGFloat)titleHeightForWidth:(CGFloat)width {
+    CGFloat text = MAX(0, width - 2 * kSide);
+    return ceil([self sgr_sizeOf:_title width:text].height);
+}
+
 - (CGFloat)contentHeightForWidth:(CGFloat)width {
     CGFloat text = MAX(0, width - 2 * kSide), height = 0;
     UILabel *previous = nil;
@@ -349,7 +354,9 @@ static BOOL setText(UILabel *label, NSString *text) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat width = self.bounds.size.width, text = MAX(0, width - 2 * kSide);
-    CGFloat y = round(self.bounds.size.height - SGRHeaderInfoBottom - [self contentHeightForWidth:width] - [self cardBlockForWidth:width]);
+    CGFloat y = _pinnedTop > 0
+        ? _pinnedTop
+        : round(self.bounds.size.height - SGRHeaderInfoBottom - [self contentHeightForWidth:width] - [self cardBlockForWidth:width]);
 
     UILabel *previous = nil;
     for (UILabel *label in @[_title, _creator, _length]) {
