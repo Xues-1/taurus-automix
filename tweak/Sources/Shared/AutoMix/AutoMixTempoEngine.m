@@ -1,5 +1,6 @@
 #import "AutoMixTempoEngine.h"
 #import "AutoMix.h"
+#import "AutoMixDSP.h"
 #import "AutoMixMetadataProvider.h"
 #import "Core/SGLog.h"
 #import "Shared/Player/PlayerState.h"
@@ -44,10 +45,10 @@ static id safeProp(id obj, NSString *name) {
     return ((id (*)(id, SEL))objc_msgSend)(obj, sel);
 }
 
-static double smoothstepCosine(double t) {
+static double smoothstepCubic(double t) {
     if (t <= 0.0) return 0.0;
     if (t >= 1.0) return 1.0;
-    return 0.5 * (1.0 - cos(M_PI * t));
+    return t * t * (3.0 - 2.0 * t);
 }
 
 static double effectiveNextBPM(double bpmA, double bpmB) {
@@ -164,18 +165,58 @@ static void computePlanForCurrentPair(id track, id nextTrack) {
                      bpmA, mid, bpmB, pctA, pctB];
 }
 
-static void stepDSP(SPTPlayerState *state) {
-    if (!SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching() || !SGAutoMixTempoSyncEnabled() ||
-        !SGPlayerSpeedAllowed() || SGPlayerPitchFollowsSpeed()) {
-        SGAutoMixTempoEngineReset();
-        if (SGPlayerPitchFollowsSpeed()) {
-            sg_statusLine = @"DSP Tempo-Sync: disabled while Pitch Follows Speed is on";
+static void updateDSPChoreography(double remaining, double blendSecs, double rampDur, SGTempoPhase phase, double introElapsed) {
+    if (!SGAutoMixTransitionDSPEnabled()) {
+        SGAutoMixDSPUpdate(NO, 0.0f, 0.0f, 0.0f, 0.50f, NO);
+        return;
+    }
+    double beatSec = (sg_bpmA > 0) ? MAX(0.30, MIN(1.00, 60.0 / sg_bpmA)) : 0.50;
+    if (phase == SGTempoPhaseIntroSettle) {
+        float darkness = (introElapsed < 1.5) ? (float)(0.75 * (1.0 - smoothstepCubic(introElapsed / 1.5))) : 0.0f;
+        BOOL loud = (introElapsed < 2.5);
+        SGAutoMixDSPUpdate(darkness > 0.005f || loud, darkness, 0.0f, 0.0f, (float)beatSec, loud);
+        return;
+    }
+    if (!isfinite(remaining) || remaining < 0.0) {
+        SGAutoMixDSPUpdate(NO, 0.0f, 0.0f, 0.0f, (float)beatSec, NO);
+        return;
+    }
+    if (remaining <= blendSecs) {
+        double u = MIN(1.0, MAX(0.0, (blendSecs - remaining) / MAX(0.5, blendSecs)));
+        float darkness = (float)(0.75 + 0.10 * sin(M_PI * u));
+        float bassDip = (float)sin(M_PI * u);
+        SGAutoMixDSPUpdate(YES, darkness, bassDip, 0.0f, (float)beatSec, YES);
+        return;
+    }
+    if (remaining <= blendSecs + rampDur) {
+        double intoRamp = (blendSecs + rampDur) - remaining;
+        double t = MIN(1.0, MAX(0.0, intoRamp / MAX(0.5, rampDur)));
+        float darkness = (float)(0.75 * smoothstepCubic(t));
+        float echoWindow = (float)(2.5 * beatSec);
+        float echoSend = 0.0f;
+        if (sg_bpmA > 0 && remaining <= blendSecs + echoWindow) {
+            double et = MIN(1.0, MAX(0.0, (blendSecs + echoWindow - remaining) / echoWindow));
+            echoSend = (float)smoothstepCubic(et);
         }
+        SGAutoMixDSPUpdate(YES, darkness, 0.0f, echoSend, (float)beatSec, NO);
+        return;
+    }
+    SGAutoMixDSPUpdate(NO, 0.0f, 0.0f, 0.0f, (float)beatSec, NO);
+}
+
+static void stepDSP(SPTPlayerState *state) {
+    BOOL dspEnabled = SGAutoMixEnabled() && SGAutoMixUsesBeatMatching() && SGAutoMixTransitionDSPEnabled();
+    SGAutoMixDSPSetEnabled(dspEnabled);
+
+    if (!SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching() ||
+        (!SGAutoMixTempoSyncEnabled() && !SGAutoMixTransitionDSPEnabled())) {
+        SGAutoMixTempoEngineReset();
         return;
     }
 
     if (!state || state.isPaused || !state.isPlaying) {
         restoreBaseSpeed();
+        updateDSPChoreography(NAN, 0, 0, SGTempoPhaseIdle, 0);
         stopTimer();
         return;
     }
@@ -185,6 +226,7 @@ static void stepDSP(SPTPlayerState *state) {
         sg_baseSpeed = SGPlayerSpeed();
         sg_phase = SGTempoPhaseIdle;
         stopTimer();
+        updateDSPChoreography(NAN, 0, 0, SGTempoPhaseIdle, 0);
         sg_statusLine = @"DSP Tempo-Sync: yielded to manual speed";
         return;
     }
@@ -192,23 +234,29 @@ static void stepDSP(SPTPlayerState *state) {
     if (sg_phase == SGTempoPhaseIntroSettle) {
         CFAbsoluteTime elapsed = CFAbsoluteTimeGetCurrent() - sg_settleStartTime;
         const double holdSecs = 0.8;
-        const double rampSecs = 3.5;
+        const double rampSecs = 6.48; // automix-engine TEMPO_RELEASE_SECONDS
+        updateDSPChoreography(NAN, 0, 0, SGTempoPhaseIntroSettle, elapsed);
         if (elapsed < holdSecs) {
-            setCommandedSpeed(sg_settleStartSpeed);
+            if (SGAutoMixTempoSyncEnabled() && SGPlayerSpeedAllowed() && !SGPlayerPitchFollowsSpeed()) {
+                setCommandedSpeed(sg_settleStartSpeed);
+            }
             sg_statusLine = [NSString stringWithFormat:@"DSP Tempo-Sync: locking %.3fx", sg_settleStartSpeed];
             scheduleTimer(0.066);
             return;
         }
         double t = (elapsed - holdSecs) / rampSecs;
         if (t < 1.0) {
-            double e = smoothstepCosine(t);
+            double e = smoothstepCubic(t);
             double speed = sg_settleStartSpeed + (sg_baseSpeed - sg_settleStartSpeed) * e;
-            setCommandedSpeed(speed);
+            if (SGAutoMixTempoSyncEnabled() && SGPlayerSpeedAllowed() && !SGPlayerPitchFollowsSpeed()) {
+                setCommandedSpeed(speed);
+            }
             sg_statusLine = [NSString stringWithFormat:@"DSP Tempo-Sync: gliding %.3fx", speed];
             scheduleTimer(0.066);
             return;
         }
         restoreBaseSpeed();
+        updateDSPChoreography(NAN, 0, 0, SGTempoPhaseIdle, 0);
         id track = safeProp(state, @"track");
         id future = safeProp(state, @"future");
         id nextTrack = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
@@ -217,42 +265,53 @@ static void stepDSP(SPTPlayerState *state) {
         return;
     }
 
-    if (sg_midBPM <= 0) {
-        stopTimer();
-        return;
-    }
-
     double duration = state.duration;
     double pos = livePosition(state);
-    double rampDur = MIN(6.0, MAX(3.0, sg_blendSecs * 0.75));
-    if (!isfinite(duration) || !isfinite(pos) || duration <= sg_blendSecs + rampDur + 2.0) {
+    NSInteger activeBlend = sg_midBPM > 0 ? sg_blendSecs : SGAutoMixBlendSeconds();
+    double rampDur = MIN(6.0, MAX(3.0, activeBlend * 0.75));
+    if (!isfinite(duration) || !isfinite(pos) || duration <= activeBlend + rampDur + 2.0) {
+        updateDSPChoreography(NAN, activeBlend, rampDur, SGTempoPhaseIdle, 0);
         return;
     }
     double remaining = duration - pos;
+    updateDSPChoreography(remaining, activeBlend, rampDur, sg_phase, 0);
+
+    BOOL speedReady = SGAutoMixTempoSyncEnabled() && SGPlayerSpeedAllowed() && !SGPlayerPitchFollowsSpeed() && sg_midBPM > 0;
+    if (!speedReady) {
+        if (SGPlayerPitchFollowsSpeed()) {
+            sg_statusLine = @"DSP Tempo-Sync: disabled while Pitch Follows Speed is on";
+        }
+        if (dspEnabled) {
+            scheduleTimer(remaining > 25.0 ? 1.5 : (remaining <= activeBlend + rampDur + 2.0 ? 0.066 : 0.5));
+        } else {
+            stopTimer();
+        }
+        return;
+    }
 
     // Locked-BPM pairs don't need time-stretching, only credit DSP when they actually reach the blend window
     if (sg_pairTempoLocked) {
-        if (remaining <= sg_blendSecs + 1.0 && remaining >= 0.0 && sg_currentURI.length) {
+        if (remaining <= activeBlend + 1.0 && remaining >= 0.0 && sg_currentURI.length) {
             sg_engagedOutgoingURI = [sg_currentURI copy];
         }
-        scheduleTimer(remaining > 25.0 ? 1.5 : 0.5);
+        scheduleTimer(remaining > 25.0 ? 1.5 : (remaining <= activeBlend + rampDur + 2.0 ? 0.066 : 0.5));
         return;
     }
 
     if (fabs(sg_outTargetRatio - 1.0) < 0.001) {
-        stopTimer();
+        scheduleTimer(remaining > 25.0 ? 1.5 : (dspEnabled && remaining <= activeBlend + rampDur + 2.0 ? 0.066 : 0.5));
         return;
     }
 
     // If user sought backwards out of the solo ramp window, restore cleanly
-    if ((sg_phase == SGTempoPhaseSoloOutroRamp || sg_phase == SGTempoPhaseOverlapHold) && remaining > sg_blendSecs + rampDur + 3.0) {
+    if ((sg_phase == SGTempoPhaseSoloOutroRamp || sg_phase == SGTempoPhaseOverlapHold) && remaining > activeBlend + rampDur + 3.0) {
         restoreBaseSpeed();
         scheduleTimer(1.0);
         return;
     }
 
     // Phase 1b: Overlap hold during crossfade (keep constant matched speed across handover)
-    if (remaining <= sg_blendSecs && remaining >= 0.0) {
+    if (remaining <= activeBlend && remaining >= 0.0) {
         if (sg_phase == SGTempoPhaseIdle) sg_baseSpeed = SGPlayerSpeed();
         sg_phase = SGTempoPhaseOverlapHold;
         if (sg_currentURI.length) sg_engagedOutgoingURI = [sg_currentURI copy];
@@ -264,7 +323,7 @@ static void stepDSP(SPTPlayerState *state) {
     }
 
     // Phase 1a: Solo outro ramp BEFORE crossfade starts
-    if (remaining <= sg_blendSecs + rampDur && remaining > sg_blendSecs) {
+    if (remaining <= activeBlend + rampDur && remaining > activeBlend) {
         BOOL entering = (sg_phase != SGTempoPhaseSoloOutroRamp);
         if (sg_phase == SGTempoPhaseIdle) sg_baseSpeed = SGPlayerSpeed();
         sg_phase = SGTempoPhaseSoloOutroRamp;
@@ -274,9 +333,9 @@ static void stepDSP(SPTPlayerState *state) {
         }
         if (sg_currentURI.length) sg_engagedOutgoingURI = [sg_currentURI copy];
 
-        double intoRamp = (sg_blendSecs + rampDur) - remaining;
+        double intoRamp = (activeBlend + rampDur) - remaining;
         double t = MIN(1.0, MAX(0.0, intoRamp / rampDur));
-        double e = smoothstepCosine(t);
+        double e = smoothstepCubic(t);
         double ratio = 1.0 + (sg_outTargetRatio - 1.0) * e;
         setCommandedSpeed(sg_baseSpeed * ratio);
         sg_statusLine = [NSString stringWithFormat:@"DSP Tempo-Sync: ramping %.3fx", ratio];
@@ -285,7 +344,7 @@ static void stepDSP(SPTPlayerState *state) {
     }
 
     // Pre-warm SGTimePitch 2.0s before solo ramp starts
-    if (remaining <= sg_blendSecs + rampDur + 2.0 && remaining > sg_blendSecs + rampDur) {
+    if (remaining <= activeBlend + rampDur + 2.0 && remaining > activeBlend + rampDur) {
         if (sg_phase == SGTempoPhaseIdle) {
             sg_baseSpeed = SGPlayerSpeed();
             sg_phase = SGTempoPhaseWarmup;
@@ -320,7 +379,8 @@ void SGAutoMixTempoEngineTickState(id state) {
     id nextTrack = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
     NSString *nextURI = SGURIString(safeProp(nextTrack, @"URI"));
 
-    if (!SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching() || !SGAutoMixTempoSyncEnabled() || !SGAutoMixContextAllowed(ctxURI)) {
+    if (!SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching() ||
+        (!SGAutoMixTempoSyncEnabled() && !SGAutoMixTransitionDSPEnabled()) || !SGAutoMixContextAllowed(ctxURI)) {
         SGAutoMixTempoEngineReset();
         return;
     }
@@ -365,6 +425,7 @@ void SGAutoMixTempoEngineReset(void) {
     }
     stopTimer();
     restoreBaseSpeed();
+    SGAutoMixDSPReset();
     sg_engagedOutgoingURI = nil;
     sg_pairTempoLocked = NO;
     sg_statusLine = @"DSP Tempo-Sync: idle";

@@ -478,9 +478,9 @@ NSString *SGAutoMixTrackFeatureLine(id track) {
 
 static double tempoRatioDelta(double bpmA, double bpmB) {
     if (!isfinite(bpmA) || !isfinite(bpmB) || bpmA <= 0 || bpmB <= 0) return NAN;
-    double best = fabs(bpmA - bpmB) / MAX(bpmA, bpmB);
-    double half = fabs(bpmA - bpmB * 0.5) / MAX(bpmA, bpmB * 0.5);
-    double dbl = fabs(bpmA - bpmB * 2.0) / MAX(bpmA, bpmB * 2.0);
+    double best = fabs(log(bpmA / bpmB));
+    double half = fabs(log(bpmA / (bpmB * 0.5)));
+    double dbl = fabs(log(bpmA / (bpmB * 2.0)));
     return MIN(best, MIN(half, dbl));
 }
 

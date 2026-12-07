@@ -55,6 +55,9 @@ UIViewController *SGAutoMixSettingsPage(void) {
     SGModRow *tempoSync = SGSwitchRow(@"Tempo-sync transitions", @"Pitch-locked speed ramping between songs (Apple Music style)", SGKeyAutoMixTempoSync);
     tempoSync.waitsOn = SGKeyAutoMix;
     tempoSync.changed = ^(BOOL on) { SGAutoMixSettingsChanged(); };
+    SGModRow *transitionDSP = SGSwitchRow(@"Transition EQ & echo", @"DJ filter sweep, beat-synced vocal echo, and loudness leveling", SGKeyAutoMixTransitionDSP);
+    transitionDSP.waitsOn = SGKeyAutoMix;
+    transitionDSP.changed = ^(BOOL on) { SGAutoMixSettingsChanged(); };
     SGModRow *preserveQueue = SGSwitchRow(@"Keep hand-queued first", @"Leave songs you manually queued at the front", SGKeyAutoMixPreserveQueue);
     preserveQueue.waitsOn = SGKeyAutoMix;
     SGModRow *optimize = SGActionRow(@"Optimize current queue", @"Score upcoming tracks and reorder the active queue", ^{
@@ -103,7 +106,7 @@ UIViewController *SGAutoMixSettingsPage(void) {
     return [[SGModPage alloc] initWithTitle:@"AutoMix"
         intro:@"Restart Spotify after enabling AutoMix, then start playback from a playlist or album. Start playback again after changing the context options."
         sections:@[
-            SGSection(nil, @[enabled, style, length, tempoSync, smartShuffle, preserveQueue]),
+            SGSection(nil, @[enabled, style, length, tempoSync, transitionDSP, smartShuffle, preserveQueue]),
             SGNotedSection(@"Apply to", @[
                 contextRow(@"Playlists", SGKeyAutoMixPlaylists), contextRow(@"Albums", SGKeyAutoMixAlbums),
                 contextRow(@"Liked Songs", SGKeyAutoMixLikedSongs), contextRow(@"Artists and radio", SGKeyAutoMixRadio),

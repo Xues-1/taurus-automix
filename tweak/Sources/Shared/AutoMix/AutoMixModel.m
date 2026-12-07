@@ -25,6 +25,10 @@ BOOL SGAutoMixTempoSyncEnabled(void) {
     return SGFlag(SGKeyAutoMixTempoSync, YES);
 }
 
+BOOL SGAutoMixTransitionDSPEnabled(void) {
+    return SGFlag(SGKeyAutoMixTransitionDSP, YES);
+}
+
 BOOL SGAutoMixUsesBeatMatching(void) {
     return SGInt(SGKeyAutoMixStyle, 0) == 0;
 }

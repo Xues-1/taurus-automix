@@ -3,6 +3,7 @@
 #import "AutoMixMetadataProvider.h"
 #import "AutoMixQueueEngine.h"
 #import "AutoMixTempoEngine.h"
+#import "AutoMixDSP.h"
 #import "AutoMixTelemetry.h"
 #import "AutoMixFallbackUI.h"
 #import "Core/SGPrefs.h"
@@ -512,6 +513,7 @@ NSString *SGAutoMixTransitionDetails(void) {
         if (pairDiag.length) [lines addObject:pairDiag];
     }
     [lines addObject:SGAutoMixTempoEngineStatusLine()];
+    [lines addObject:SGAutoMixDSPStatusSummary()];
     [lines addObject:SGAutoMixTelemetryDetailsBlock()];
     return [lines componentsJoinedByString:@"\n"];
 }

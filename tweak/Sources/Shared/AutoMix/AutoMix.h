@@ -14,6 +14,7 @@
 #define SGKeyAutoMixSmartShuffle @"spotifyglass.automix.smartShuffle"
 #define SGKeyAutoMixPreserveQueue @"spotifyglass.automix.preserveQueue"
 #define SGKeyAutoMixTempoSync @"spotifyglass.automix.tempoSync"
+#define SGKeyAutoMixTransitionDSP @"spotifyglass.automix.transitionDSP"
 
 extern NSNotificationName const SGAutoMixStatusDidChangeNotification;
 
@@ -21,6 +22,7 @@ BOOL SGAutoMixEnabled(void);
 BOOL SGAutoMixSmartShuffleEnabled(void);
 BOOL SGAutoMixPreserveHandQueue(void);
 BOOL SGAutoMixTempoSyncEnabled(void);
+BOOL SGAutoMixTransitionDSPEnabled(void);
 BOOL SGAutoMixSupportedVersion(NSString *version);
 BOOL SGAutoMixContextAllowed(NSString *uri);
 NSInteger SGAutoMixBlendSeconds(void);

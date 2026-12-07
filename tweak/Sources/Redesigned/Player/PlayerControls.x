@@ -30,11 +30,12 @@ static const NSTimeInterval kSpinnerCheck = 0.6;
 
 // After a tap the glyph shows what the tap asked for, and a state still saying the opposite is taken for
 // one sent before the player caught up, for this long; after it the player's word is final.
-static const NSTimeInterval kTapTrust = 1.2;
+static const NSTimeInterval kTapTrust = 0.6;
 
-static char kPreviousKey, kNextKey, kPlayKey, kGlyphKey, kPlayButtonKey, kTakeKey, kRemainingKey;
+static char kPreviousKey, kNextKey, kPlayKey, kGlyphKey, kPlayButtonKey, kTapProxyKey, kTakeKey, kRemainingKey;
 static NSHashTable<UIView *> *sg_playViews;
 static CFTimeInterval sg_tappedUntil;
+static CFTimeInterval sg_lastTapTime;
 static BOOL sg_tappedPaused;
 static NSUInteger sg_tapGen;
 static BOOL sg_lastKnownPaused;
@@ -133,12 +134,16 @@ static void refreshPlayGlyph(BOOL animated) {
 // glyph turns at the touch too, to the opposite of what it shows, and the state settles it after.
 // If Spotify's own button handler ignores or drops the tap, fall back directly to SGActivePlayer().
 static void playTapped(UIView *playView) {
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - sg_lastTapTime < 0.05) return;
+    sg_lastTapTime = now;
     NSUInteger gen = ++sg_tapGen;
     SPTPlayerState *before = SGPlayerState() ?: [SGActivePlayer() state];
     SGRGlyphView *tappedGlyph = objc_getAssociatedObject(playView, &kGlyphKey);
     BOOL wasPaused = before ? before.isPaused : [tappedGlyph.symbol isEqualToString:@"play.fill"];
+    SGLog(@"redesign player: tap on %@ (wasPaused=%d, tracked=%d)", NSStringFromClass(playView.class), wasPaused, [sg_playViews containsObject:playView]);
     sg_tappedPaused = !wasPaused;
-    sg_tappedUntil = CACurrentMediaTime() + kTapTrust;
+    sg_tappedUntil = now + kTapTrust;
     for (UIView *play in sg_playViews.allObjects) {
         SGRGlyphView *glyph = objc_getAssociatedObject(play, &kGlyphKey);
         if (glyph && glyph.alpha > 0) [glyph setSymbol:symbolFor(sg_tappedPaused) animated:YES];
@@ -161,6 +166,17 @@ static void playTapped(UIView *playView) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kTapTrust * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ refreshPlayGlyph(YES); });
 }
 
+@interface SGRPlayTapProxy : NSObject
+@property (nonatomic, weak) UIView *playView;
+- (void)sgr_playButtonTapped:(id)sender;
+@end
+
+@implementation SGRPlayTapProxy
+- (void)sgr_playButtonTapped:(id)sender {
+    if (self.playView) playTapped(self.playView);
+}
+@end
+
 static void playGlyph(UIView *host) {
     UIView *play = SGRFindByIdentifier(host, @"SPTNowPlayingPlayButton", &kPlayKey);
     if (!play) {
@@ -175,8 +191,15 @@ static void playGlyph(UIView *host) {
         if ([sub isKindOfClass:UIButton.class]) button = (UIButton *)sub;
     }
     if (!button) return;
+    play.userInteractionEnabled = YES;
     button.enabled = YES;
     button.userInteractionEnabled = YES;
+    if (!objc_getAssociatedObject(button, &kTapProxyKey)) {
+        SGRPlayTapProxy *proxy = [SGRPlayTapProxy new];
+        proxy.playView = play;
+        [button addTarget:proxy action:@selector(sgr_playButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
+        objc_setAssociatedObject(button, &kTapProxyKey, proxy, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     UIImageView *disc = nil;
     for (UIView *sub in button.subviews) {
         if ([sub isKindOfClass:UIImageView.class] && CGSizeEqualToSize(sub.bounds.size, button.bounds.size)) disc = (UIImageView *)sub;

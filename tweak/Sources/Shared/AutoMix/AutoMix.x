@@ -1,5 +1,6 @@
 #import "Core/SGCore.h"
 #import "AutoMix.h"
+#import "AutoMixDSP.h"
 #import "AutoMixPlayerBridge.h"
 #import "Shared/Player/PlayerState.h"
 
@@ -129,6 +130,7 @@
     static SGAutoMixWatch *watch;
     watch = [SGAutoMixWatch new];
     SGAddPlayerStateObserver(watch);
+    SGAutoMixDSPRegister();
     SGRequireClasses(@[@"SPTEsperantoPlayer", @"SPTPlayerContext", @"ESPContextPlayerClientImpl", @"ESPContext", @"SPTRemoteConfigCoreImpl",
         @"_TtC31Preferences_CorePreferencesImpl28SPTPreferencesImplementation"]);
 }
