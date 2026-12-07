@@ -2,7 +2,7 @@
 #import "AutoMixQueueEngine.h"
 
 void SGAutoMixTelemetrySetShuffling(BOOL active);
-void SGAutoMixTelemetryRecordTransition(BOOL usedAutoMix);
+void SGAutoMixTelemetryRecordTransition(BOOL usedServerPlan, BOOL usedLocalDSP);
 void SGAutoMixTelemetryRecordShuffle(SGAutoMixEngineResult *result, BOOL applied, NSString *applyReason);
 
 NSString *SGAutoMixTelemetrySummary(void);

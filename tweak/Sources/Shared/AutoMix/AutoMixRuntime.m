@@ -2,6 +2,7 @@
 #import "AutoMixPlayerBridge.h"
 #import "AutoMixMetadataProvider.h"
 #import "AutoMixQueueEngine.h"
+#import "AutoMixTempoEngine.h"
 #import "AutoMixTelemetry.h"
 #import "AutoMixFallbackUI.h"
 #import "Core/SGPrefs.h"
@@ -164,6 +165,8 @@ BOOL SGAutoMixApplyCurrentPlayback(void) {
     SGLog(@"automix: Apply enabled=%d state=%@ player=%@ preferences=%@ result=%@", SGAutoMixEnabled(),
         NSStringFromClass([state class]), NSStringFromClass([activePlayer class]), NSStringFromClass([sg_preferences class]), sg_status);
     BOOL ok = SGAutoMixEnabled() && state && eligibleState(state) && available(sg_preferences) && sg_applied != nil;
+    if (ok) SGAutoMixTempoEngineTickState(state);
+    else SGAutoMixTempoEngineReset();
     if (ok && SGAutoMixUsesBeatMatching() && SGAutoMixSmartShuffleEnabled()) {
         SGAutoMixTriggerSmartShuffle(YES);
     }
@@ -214,9 +217,10 @@ void SGAutoMixPlayerStateChanged(id state) {
         id track = get(state, @"track");
         NSString *uri = SGURIString(get(track, @"URI"));
         if (uri.length && sg_lastTrackURI.length && ![uri isEqualToString:sg_lastTrackURI]) {
-            BOOL wasAutoMix = [sg_lastEngine isEqualToString:@"AutoMix"];
-            SGAutoMixTelemetryRecordTransition(wasAutoMix);
-            NSString *engine = sg_lastEngine ?: @"Spotify";
+            BOOL wasServer = [sg_lastEngine isEqualToString:@"AutoMix"];
+            BOOL wasDSP = !wasServer && SGAutoMixTempoEngineDidEngageForLastTransition();
+            SGAutoMixTelemetryRecordTransition(wasServer, wasDSP);
+            NSString *engine = wasServer ? @"AutoMix" : (wasDSP ? @"DSP Tempo-Sync" : @"Crossfade");
             NSDateFormatter *clock = [NSDateFormatter new];
             clock.dateFormat = @"HH:mm";
             sg_lastTransition = [NSString stringWithFormat:@"%@ · %@",
@@ -233,9 +237,11 @@ void SGAutoMixPlayerStateChanged(id state) {
             && ctxURI.length && ![ctxURI isEqualToString:sg_lastShuffledContextURI]) {
             SGAutoMixTriggerSmartShuffle(NO);
         }
+        SGAutoMixTempoEngineTickState(state);
     } else {
         sg_lastTrackURI = nil;
         sg_lastEngine = nil;
+        SGAutoMixTempoEngineReset();
     }
     apply();
 }
@@ -312,6 +318,11 @@ void SGAutoMixSettingsChanged(void) {
     if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(), ^{ SGAutoMixSettingsChanged(); }); return; }
     sg_applied = nil;
     apply();
+    if (SGAutoMixEnabled() && SGAutoMixUsesBeatMatching() && SGAutoMixTempoSyncEnabled()) {
+        SGAutoMixTempoEngineTickState(SGPlayerState() ?: sg_state);
+    } else {
+        SGAutoMixTempoEngineReset();
+    }
 }
 
 NSString *SGAutoMixStatus(void) {
@@ -436,6 +447,7 @@ NSString *SGAutoMixTransitionDetails(void) {
         if (nextFeat.length) [lines addObject:[NSString stringWithFormat:@"Next: %@", nextFeat]];
         if (pairDiag.length) [lines addObject:pairDiag];
     }
+    [lines addObject:SGAutoMixTempoEngineStatusLine()];
     [lines addObject:SGAutoMixTelemetryDetailsBlock()];
     return [lines componentsJoinedByString:@"\n"];
 }

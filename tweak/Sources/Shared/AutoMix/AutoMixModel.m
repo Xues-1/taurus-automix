@@ -21,6 +21,10 @@ BOOL SGAutoMixPreserveHandQueue(void) {
     return SGFlag(SGKeyAutoMixPreserveQueue, YES);
 }
 
+BOOL SGAutoMixTempoSyncEnabled(void) {
+    return SGFlag(SGKeyAutoMixTempoSync, YES);
+}
+
 BOOL SGAutoMixUsesBeatMatching(void) {
     return SGInt(SGKeyAutoMixStyle, 0) == 0;
 }

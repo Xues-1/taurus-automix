@@ -1,7 +1,8 @@
 #import "AutoMixTelemetry.h"
 #import "AutoMix.h"
 
-static NSUInteger sg_autoMixCount = 0;
+static NSUInteger sg_serverAutoMixCount = 0;
+static NSUInteger sg_localDSPCount = 0;
 static NSUInteger sg_crossfadeCount = 0;
 static NSString *sg_shortShuffleStatus = @"Not run yet";
 static NSString *sg_fullShuffleStatus = @"Not run yet";
@@ -16,8 +17,9 @@ void SGAutoMixTelemetrySetShuffling(BOOL active) {
     }
 }
 
-void SGAutoMixTelemetryRecordTransition(BOOL usedAutoMix) {
-    if (usedAutoMix) sg_autoMixCount++;
+void SGAutoMixTelemetryRecordTransition(BOOL usedServerPlan, BOOL usedLocalDSP) {
+    if (usedServerPlan) sg_serverAutoMixCount++;
+    else if (usedLocalDSP) sg_localDSPCount++;
     else sg_crossfadeCount++;
     [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixStatusDidChangeNotification object:nil];
 }
@@ -40,11 +42,12 @@ void SGAutoMixTelemetryRecordShuffle(SGAutoMixEngineResult *result, BOOL applied
 }
 
 NSString *SGAutoMixTelemetrySummary(void) {
-    NSUInteger total = sg_autoMixCount + sg_crossfadeCount;
+    NSUInteger beatMatched = sg_serverAutoMixCount + sg_localDSPCount;
+    NSUInteger total = beatMatched + sg_crossfadeCount;
     if (total == 0) return @"None yet";
-    double pct = (double)sg_autoMixCount * 100.0 / (double)total;
+    double pct = (double)beatMatched * 100.0 / (double)total;
     return [NSString stringWithFormat:@"%.0f%% (%lu/%lu)",
-            pct, (unsigned long)sg_autoMixCount, (unsigned long)total];
+            pct, (unsigned long)beatMatched, (unsigned long)total];
 }
 
 NSString *SGAutoMixTelemetryShuffleStatus(void) {
@@ -55,6 +58,10 @@ NSString *SGAutoMixTelemetryDetailsBlock(void) {
     NSMutableArray *lines = [NSMutableArray array];
     [lines addObject:@"\nSmart AutoMix Engine:"];
     [lines addObject:[NSString stringWithFormat:@"Session hit rate: %@", SGAutoMixTelemetrySummary()]];
+    [lines addObject:[NSString stringWithFormat:@"Transitions: %lu server · %lu DSP · %lu fade",
+                      (unsigned long)sg_serverAutoMixCount,
+                      (unsigned long)sg_localDSPCount,
+                      (unsigned long)sg_crossfadeCount]];
     [lines addObject:[NSString stringWithFormat:@"Queue optimizer: %@", sg_fullShuffleStatus]];
     if (sg_sourceBreakdown.length) {
         [lines addObject:[NSString stringWithFormat:@"Sources: %@", sg_sourceBreakdown]];
