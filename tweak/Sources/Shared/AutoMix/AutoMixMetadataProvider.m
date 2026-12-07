@@ -3,6 +3,7 @@
 #import "Core/SGLog.h"
 #import "Shared/Player/PlayerState.h"
 #import <objc/message.h>
+#import <os/lock.h>
 #include <math.h>
 #include <stdlib.h>
 
@@ -34,33 +35,61 @@ static NSURL *diskCacheURL(void) {
     return [dir URLByAppendingPathComponent:@"features-cache.json"];
 }
 
-static NSMutableDictionary<NSString *, NSDictionary *> *diskCacheStore(void) {
-    static NSMutableDictionary<NSString *, NSDictionary *> *store;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        store = [NSMutableDictionary dictionary];
+static os_unfair_lock sg_diskLock = OS_UNFAIR_LOCK_INIT;
+static NSMutableDictionary<NSString *, NSDictionary *> *sg_diskMirror;
+static BOOL sg_diskLoaded = NO;
+
+static void ensureDiskMirrorLoadedAsync(void) {
+    os_unfair_lock_lock(&sg_diskLock);
+    BOOL started = sg_diskLoaded;
+    if (!started) {
+        sg_diskLoaded = YES;
+        if (!sg_diskMirror) sg_diskMirror = [NSMutableDictionary dictionary];
+    }
+    os_unfair_lock_unlock(&sg_diskLock);
+    if (started) return;
+
+    dispatch_async(cacheIOQueue(), ^{
         NSData *data = [NSData dataWithContentsOfURL:diskCacheURL()];
-        if (data.length) {
-            id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-            if ([obj isKindOfClass:NSDictionary.class]) {
-                [store addEntriesFromDictionary:obj];
-            }
-        }
+        if (!data.length) return;
+        id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![obj isKindOfClass:NSDictionary.class]) return;
+        os_unfair_lock_lock(&sg_diskLock);
+        [sg_diskMirror addEntriesFromDictionary:obj];
+        os_unfair_lock_unlock(&sg_diskLock);
     });
-    return store;
+}
+
+static NSDictionary *readDiskMirrorEntry(NSString *uri) {
+    if (!uri.length) return nil;
+    ensureDiskMirrorLoadedAsync();
+    os_unfair_lock_lock(&sg_diskLock);
+    NSDictionary *entry = sg_diskMirror[uri];
+    os_unfair_lock_unlock(&sg_diskLock);
+    return entry;
+}
+
+static void writeDiskMirrorEntry(NSString *uri, NSDictionary *entry) {
+    if (!uri.length || !entry) return;
+    ensureDiskMirrorLoadedAsync();
+    os_unfair_lock_lock(&sg_diskLock);
+    sg_diskMirror[uri] = entry;
+    os_unfair_lock_unlock(&sg_diskLock);
 }
 
 static void persistDiskCacheAsync(void) {
     dispatch_async(cacheIOQueue(), ^{
-        NSMutableDictionary *store = diskCacheStore();
-        if (store.count > 2000) {
-            NSArray *keys = store.allKeys;
-            NSUInteger toRemove = store.count - 1800;
+        os_unfair_lock_lock(&sg_diskLock);
+        if (sg_diskMirror.count > 2000) {
+            NSArray *keys = sg_diskMirror.allKeys;
+            NSUInteger toRemove = sg_diskMirror.count - 1800;
             for (NSUInteger i = 0; i < toRemove; i++) {
-                [store removeObjectForKey:keys[i]];
+                [sg_diskMirror removeObjectForKey:keys[i]];
             }
         }
-        NSDictionary *snapshot = [store copy];
+        NSDictionary *snapshot = [sg_diskMirror copy];
+        os_unfair_lock_unlock(&sg_diskLock);
+        if (!snapshot.count) return;
         NSURL *url = diskCacheURL();
         [NSFileManager.defaultManager createDirectoryAtURL:[url URLByDeletingLastPathComponent]
                                withIntermediateDirectories:YES
@@ -78,8 +107,8 @@ static NSURLSession *apiSession(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-        cfg.timeoutIntervalForRequest = 6.0;
-        cfg.timeoutIntervalForResource = 10.0;
+        cfg.timeoutIntervalForRequest = 3.0;
+        cfg.timeoutIntervalForResource = 5.0;
         cfg.HTTPAdditionalHeaders = @{
             @"User-Agent": @"Taurus " @SG_VERSION,
             @"Accept": @"application/json"
@@ -232,11 +261,19 @@ SGAutoMixTrackFeatures *SGAutoMixFeaturesForTrack(id track) {
         f.source = @"native";
     }
 
+    double outPos = parseDouble(meta, @[@"automix.fade_out_cuepoint.position", @"audio.fade_out_start_time"]);
+    double inPos = parseDouble(meta, @[@"automix.fade_in_cuepoint.position", @"audio.fade_in_start_time"]);
+    double outDur = parseDouble(meta, @[@"automix.fade_out.duration", @"audio.fade_out_duration", @"audio.fade_overlap"]);
+    double inDur = parseDouble(meta, @[@"automix.fade_in.duration", @"audio.fade_in_duration"]);
+    double stopPos = parseDouble(meta, @[@"media.stop_position"]);
+    f.fadeOutPositionSec = (isfinite(outPos) && outPos > 3600.0) ? outPos / 1000.0 : outPos;
+    f.fadeInPositionSec = (isfinite(inPos) && inPos > 3600.0) ? inPos / 1000.0 : inPos;
+    f.fadeOutDurationSec = (isfinite(outDur) && outDur > 60.0) ? outDur / 1000.0 : outDur;
+    f.fadeInDurationSec = (isfinite(inDur) && inDur > 60.0) ? inDur / 1000.0 : inDur;
+    f.stopPositionSec = (isfinite(stopPos) && stopPos > 3600.0) ? stopPos / 1000.0 : stopPos;
+
     if (uri.length) {
-        __block NSDictionary *diskEntry = nil;
-        dispatch_sync(cacheIOQueue(), ^{
-            diskEntry = diskCacheStore()[uri];
-        });
+        NSDictionary *diskEntry = readDiskMirrorEntry(uri);
         if (diskEntry) {
             applyDiskDictToFeatures(diskEntry, f);
             if (!f.source.length) f.source = @"cache";
@@ -261,9 +298,7 @@ static void storeResolvedFeatures(NSString *uri, double bpm, NSInteger key, NSIn
     if (isfinite(mixability)) entry[@"mixability"] = @(mixability);
     if (source.length) entry[@"source"] = source;
 
-    dispatch_sync(cacheIOQueue(), ^{
-        diskCacheStore()[uri] = entry;
-    });
+    writeDiskMirrorEntry(uri, entry);
 
     SGAutoMixTrackFeatures *existing = [featureCache() objectForKey:uri];
     if (existing) {
@@ -289,7 +324,7 @@ static NSDictionary *syncGETJSON(NSURL *url) {
         dispatch_semaphore_signal(sem);
     }];
     [task resume];
-    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(7.0 * NSEC_PER_SEC)));
+    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.5 * NSEC_PER_SEC)));
     return result;
 }
 
@@ -330,8 +365,10 @@ void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks,
             }
         }
 
+        CFAbsoluteTime deadline = CFAbsoluteTimeGetCurrent() + 6.0;
         NSMutableSet<NSString *> *resolvedURIs = [NSMutableSet set];
         for (NSUInteger offset = 0; offset < ids.count; offset += 40) {
+            if (CFAbsoluteTimeGetCurrent() >= deadline) break;
             NSUInteger len = MIN((NSUInteger)40, ids.count - offset);
             NSArray<NSString *> *chunk = [ids subarrayWithRange:NSMakeRange(offset, len)];
             NSString *urlStr = [NSString stringWithFormat:@"https://api.reccobeats.com/v1/audio-features?ids=%@",
@@ -373,9 +410,10 @@ void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks,
             }
         }
 
-        // Tier 2: Deezer public API fallback for any misses (bounded to 10 tracks per pass)
+        // Tier 2: Deezer public API fallback for any misses (bounded to 10 tracks and deadline)
         NSUInteger deezerCap = MIN((NSUInteger)10, stillMissing.count);
         for (NSUInteger i = 0; i < deezerCap; i++) {
+            if (CFAbsoluteTimeGetCurrent() >= deadline) break;
             SGAutoMixTrackFeatures *f = stillMissing[i];
             if (!f.title.length || !f.artistName.length) continue;
 
@@ -496,4 +534,84 @@ double SGAutoMixPairCompatibilityScore(SGAutoMixTrackFeatures *from, SGAutoMixTr
 
     if (outHasSignal) *outHasSignal = hasSignal;
     return MAX(0.0, MIN(1.0, score));
+}
+
+static NSInteger camelotDistance(NSString *codeA, NSString *codeB, char *outLetA, char *outLetB) {
+    NSInteger numA = 0, numB = 0;
+    char letA = 0, letB = 0;
+    if (!parseCamelot(codeA, &numA, &letA) || !parseCamelot(codeB, &numB, &letB)) return -1;
+    if (outLetA) *outLetA = letA;
+    if (outLetB) *outLetB = letB;
+    NSInteger dist = labs(numA - numB);
+    return MIN(dist, 12 - dist);
+}
+
+NSInteger SGAutoMixAdaptiveBlendSeconds(id currentTrack, id nextTrack, NSInteger maxSeconds, NSString **outReason) {
+    NSInteger cap = MAX(1, MIN(12, maxSeconds));
+    SGAutoMixTrackFeatures *a = currentTrack ? SGAutoMixFeaturesForTrack(currentTrack) : nil;
+    SGAutoMixTrackFeatures *b = nextTrack ? SGAutoMixFeaturesForTrack(nextTrack) : nil;
+    if (!a || !b || !isfinite(a.fadeOutTempoBPM) || !isfinite(b.fadeInTempoBPM) || a.fadeOutTempoBPM <= 0 || b.fadeInTempoBPM <= 0) {
+        if (outReason) *outReason = @"configured crossfade";
+        return cap;
+    }
+
+    double delta = tempoRatioDelta(a.fadeOutTempoBPM, b.fadeInTempoBPM);
+    char letA = 0, letB = 0;
+    NSInteger cDist = camelotDistance(a.camelotCode, b.camelotCode, &letA, &letB);
+    BOOL harmonic = (cDist == 0) || (cDist == 1 && letA == letB);
+    double barSec = (60.0 / a.fadeOutTempoBPM) * 4.0; // 1 bar (4 beats)
+
+    if (delta <= 0.04) {
+        NSInteger targetBars = harmonic ? 4 : 2;
+        NSInteger secs = (NSInteger)llround(barSec * targetBars);
+        if (secs > cap && targetBars == 4) secs = (NSInteger)llround(barSec * 2.0);
+        if (secs > cap) secs = (NSInteger)llround(barSec);
+        secs = MAX(3, MIN(cap, secs));
+        if (outReason) {
+            *outReason = harmonic ? @"bar-aligned · harmonic match" : @"bar-aligned · tempo match";
+        }
+        return secs;
+    }
+    if (delta <= 0.08) {
+        NSInteger secs = MAX(3, MIN(cap, (NSInteger)llround(barSec * 2.0)));
+        if (outReason) *outReason = @"bar-aligned · close tempo";
+        return secs;
+    }
+    NSInteger shortSecs = MIN(cap, 3);
+    if (outReason) *outReason = @"short blend · tempo mismatch";
+    return shortSecs;
+}
+
+NSString *SGAutoMixPairDiagnostics(id currentTrack, id nextTrack) {
+    if (!currentTrack || !nextTrack) return nil;
+    SGAutoMixTrackFeatures *a = SGAutoMixFeaturesForTrack(currentTrack);
+    SGAutoMixTrackFeatures *b = SGAutoMixFeaturesForTrack(nextTrack);
+    BOOL hasSignal = NO;
+    double score = SGAutoMixPairCompatibilityScore(a, b, &hasSignal);
+
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    if (hasSignal) {
+        [lines addObject:[NSString stringWithFormat:@"Pair score: %.0f%%", score * 100.0]];
+    }
+    double delta = tempoRatioDelta(a.fadeOutTempoBPM, b.fadeInTempoBPM);
+    if (isfinite(delta)) {
+        [lines addObject:[NSString stringWithFormat:@"Tempo delta: %.1f%% (%.0f → %.0f BPM)",
+                          delta * 100.0, a.fadeOutTempoBPM, b.fadeInTempoBPM]];
+    }
+    char letA = 0, letB = 0;
+    NSInteger cDist = camelotDistance(a.camelotCode, b.camelotCode, &letA, &letB);
+    if (cDist >= 0) {
+        NSString *rel = (cDist == 0 && letA == letB) ? @"exact key"
+            : ((cDist <= 1 && letA == letB) || (cDist == 0 && letA != letB)) ? @"harmonic"
+            : @"key shift";
+        [lines addObject:[NSString stringWithFormat:@"Camelot: %@ → %@ (%@)", a.camelotCode, b.camelotCode, rel]];
+    }
+    if (isfinite(a.fadeOutPositionSec) || isfinite(b.fadeInPositionSec)) {
+        [lines addObject:[NSString stringWithFormat:@"Cuepoints: out %.1fs · in %.1fs",
+                          isfinite(a.fadeOutPositionSec) ? a.fadeOutPositionSec : 0.0,
+                          isfinite(b.fadeInPositionSec) ? b.fadeInPositionSec : 0.0]];
+    } else {
+        [lines addObject:@"Cuepoints: whole-track (no Spotify intro/outro)"];
+    }
+    return lines.count ? [lines componentsJoinedByString:@"\n"] : nil;
 }

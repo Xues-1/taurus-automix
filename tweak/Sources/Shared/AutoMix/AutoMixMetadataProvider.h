@@ -18,6 +18,11 @@
 @property (nonatomic) double speechiness;
 @property (nonatomic, copy) NSString *camelotCode;
 @property (nonatomic, copy) NSString *source;
+@property (nonatomic) double fadeOutPositionSec;
+@property (nonatomic) double fadeInPositionSec;
+@property (nonatomic) double fadeOutDurationSec;
+@property (nonatomic) double fadeInDurationSec;
+@property (nonatomic) double stopPositionSec;
 @end
 
 SGAutoMixTrackFeatures *SGAutoMixFeaturesForTrack(id track);
@@ -32,3 +37,5 @@ void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks,
                                                            NSUInteger deezerCount, NSUInteger cacheCount));
 
 NSString *SGAutoMixTrackFeatureLine(id track);
+NSInteger SGAutoMixAdaptiveBlendSeconds(id currentTrack, id nextTrack, NSInteger maxSeconds, NSString **outReason);
+NSString *SGAutoMixPairDiagnostics(id currentTrack, id nextTrack);

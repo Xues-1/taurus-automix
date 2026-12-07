@@ -22,14 +22,13 @@ void SGAutoMixTelemetryRecordTransition(BOOL usedAutoMix) {
     [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixStatusDidChangeNotification object:nil];
 }
 
-void SGAutoMixTelemetryRecordShuffle(SGAutoMixEngineResult *result, BOOL applied) {
+void SGAutoMixTelemetryRecordShuffle(SGAutoMixEngineResult *result, BOOL applied, NSString *applyReason) {
     if (!result) return;
     sg_sourceBreakdown = result.sourceBreakdown;
     if (result.status == SGAutoMixPreflightReady) {
         sg_shortShuffleStatus = result.shortSummary ?: (applied ? @"Optimized" : @"Ready");
-        sg_fullShuffleStatus = applied
-            ? (result.summary ?: @"Queue optimized")
-            : [NSString stringWithFormat:@"%@ (unchanged)", result.summary ?: @"Ready"];
+        NSString *tag = applied ? @"applied" : (applyReason.length ? applyReason : @"unchanged");
+        sg_fullShuffleStatus = [NSString stringWithFormat:@"%@ (%@)", result.summary ?: @"Ready", tag];
         sg_lastOptRatio = result.optimizedMixableRatio;
         sg_hasOptRatio = result.hasAcousticSignals;
     } else {

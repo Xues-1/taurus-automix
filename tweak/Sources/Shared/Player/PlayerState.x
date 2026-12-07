@@ -1,6 +1,7 @@
 // PlayerState.h names the hooks and why they are the ones.
 #import "Core/SGCore.h"
 #import "PlayerState.h"
+#import <objc/message.h>
 
 NSString *SGURIString(id uri) {
     if ([uri isKindOfClass:NSString.class]) return uri;
@@ -9,10 +10,45 @@ NSString *SGURIString(id uri) {
 }
 
 static NSHashTable<id<SGPlayerStateObserver>> *sg_stateObservers;
+static NSHashTable *sg_activePlayers;
+static __weak id sg_activePlayer;
 static SPTPlayerState *sg_playerState;
 static NSString *sg_stateKey;
 // Set once the now playing platform has reported; the mod's own observer on the player stands down.
 static BOOL sg_platformReported = NO;
+
+void SGRegisterActivePlayer(id player) {
+    if (!player || player == sg_activePlayer) return;
+    id target = player;
+    Class esperanto = objc_getClass("SPTEsperantoPlayer");
+    if (esperanto && ![target isKindOfClass:esperanto]) {
+        if ([target respondsToSelector:@selector(player)]) {
+            id inner = ((id (*)(id, SEL))objc_msgSend)(target, @selector(player));
+            if (inner) target = inner;
+        }
+    }
+    if (![target respondsToSelector:@selector(pause:)] && ![target respondsToSelector:@selector(resume:)]) return;
+    if (!sg_activePlayers) sg_activePlayers = [NSHashTable weakObjectsHashTable];
+    [sg_activePlayers addObject:target];
+    sg_activePlayer = target;
+}
+
+id<SPTPlayer> SGActivePlayer(void) {
+    NSString *currentURI = SGURIString(sg_playerState.track.URI);
+    id fallback = sg_activePlayer;
+    for (id candidate in sg_activePlayers.allObjects) {
+        if (!candidate) continue;
+        if (!fallback) fallback = candidate;
+        if (currentURI.length && [candidate respondsToSelector:@selector(state)]) {
+            SPTPlayerState *st = ((id (*)(id, SEL))objc_msgSend)(candidate, @selector(state));
+            if ([SGURIString(st.track.URI) isEqualToString:currentURI]) {
+                sg_activePlayer = candidate;
+                return candidate;
+            }
+        }
+    }
+    return fallback;
+}
 
 void SGAddPlayerStateObserver(id<SGPlayerStateObserver> observer) {
     if (!observer) return;
@@ -69,6 +105,7 @@ static SGPlayerObserver *sg_ownObserver;
 %hook _TtC23NowPlaying_PlatformImpl28StatefulPlayerImplementation
 - (void)player:(id)player stateDidChange:(id)state {
     %orig;
+    SGRegisterActivePlayer(player);
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         SGLog(@"player state: from %@, a %@, on the main thread %d", [player class], [state class], NSThread.isMainThread);
@@ -80,6 +117,7 @@ static SGPlayerObserver *sg_ownObserver;
 %hook SPTEsperantoPlayer
 - (void)addPlayerObserver:(id)observer {
     %orig;
+    SGRegisterActivePlayer(self);
     id player = self;
     static dispatch_once_t once;
     dispatch_once(&once, ^{

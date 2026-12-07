@@ -45,6 +45,7 @@ void SGAutoMixPlayerBridgeRegisterPlayer(id player) {
         }
         [sg_players() addObject:target];
         sg_recentPlayer = target;
+        SGRegisterActivePlayer(target);
     };
     if (NSThread.isMainThread) work();
     else dispatch_async(dispatch_get_main_queue(), work);
@@ -68,7 +69,7 @@ id SGAutoMixPlayerBridgeActivePlayer(void) {
             fallback = candidate;
         }
     }
-    return fallback;
+    return fallback ?: SGActivePlayer();
 }
 
 void SGAutoMixPlayerBridgeFetchQueue(void (^completion)(id currentTrack, NSArray *futureTracks, id queueObject, NSString *revision)) {
@@ -97,7 +98,7 @@ void SGAutoMixPlayerBridgeFetchQueue(void (^completion)(id currentTrack, NSArray
             else dispatch_async(dispatch_get_main_queue(), deliver);
         };
 
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             finish(currentTrack, fallbackFuture, nil, nil);
         });
 
@@ -113,7 +114,7 @@ void SGAutoMixPlayerBridgeFetchQueue(void (^completion)(id currentTrack, NSArray
                 NSString *rev = [revObj isKindOfClass:NSString.class] ? revObj : nil;
                 finish(qTrack, future, queueObj, rev);
             };
-            ((void (*)(id, SEL, id))objc_msgSend)(player, getQueueSel, cb);
+            (void)((id (*)(id, SEL, id))objc_msgSend)(player, getQueueSel, cb);
         } @catch (NSException *exception) {
             SGLog(@"automix: fetchQueue failed: %@", exception.reason);
             finish(currentTrack, fallbackFuture, nil, nil);

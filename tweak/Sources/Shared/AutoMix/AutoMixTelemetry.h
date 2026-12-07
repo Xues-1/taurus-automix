@@ -3,7 +3,7 @@
 
 void SGAutoMixTelemetrySetShuffling(BOOL active);
 void SGAutoMixTelemetryRecordTransition(BOOL usedAutoMix);
-void SGAutoMixTelemetryRecordShuffle(SGAutoMixEngineResult *result, BOOL applied);
+void SGAutoMixTelemetryRecordShuffle(SGAutoMixEngineResult *result, BOOL applied, NSString *applyReason);
 
 NSString *SGAutoMixTelemetrySummary(void);
 NSString *SGAutoMixTelemetryShuffleStatus(void);

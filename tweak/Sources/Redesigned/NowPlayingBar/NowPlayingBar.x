@@ -477,7 +477,7 @@ static void refreshMini(void) {
 }
 
 static void togglePlayback(void) {
-    id<SPTPlayer> player = SGKaraokePlayer();
+    id<SPTPlayer> player = SGKaraokePlayer() ?: SGActivePlayer();
     if (!player) return;
     if (SGPlayerState().isPaused) [player resume:nil];
     else [player pause:nil];

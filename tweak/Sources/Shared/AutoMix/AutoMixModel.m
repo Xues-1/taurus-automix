@@ -126,7 +126,8 @@ NSData *SGAutoMixConfiguration(NSData *configuration) {
             return entry.number >= 3 && entry.number <= 5;
         }];
         [value removeObjectsAtIndexes:oldValue];
-        [value addObject:SGPBBytes(3, SGPBSerialize(@[SGPBVarint(1, forced.boolValue)]))];
+        NSData *boolPayload = forced.boolValue ? SGPBSerialize(@[SGPBVarint(1, 1)]) : [NSData data];
+        [value addObject:SGPBBytes(3, boolPayload)];
         field.payload = SGPBSerialize(value);
     }
     for (NSString *key in [required.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
@@ -135,8 +136,9 @@ NSData *SGAutoMixConfiguration(NSData *configuration) {
         NSString *component = [key substringToIndex:separator.location];
         NSString *property = [key substringFromIndex:separator.location + 1];
         NSData *identifier = SGPBSerialize(@[SGPBString(1, component), SGPBString(2, property)]);
+        NSData *boolPayload = required[key].boolValue ? SGPBSerialize(@[SGPBVarint(1, 1)]) : [NSData data];
         [fields addObject:SGPBBytes(3, SGPBSerialize(@[SGPBBytes(1, identifier),
-            SGPBBytes(3, SGPBSerialize(@[SGPBVarint(1, required[key].boolValue)]))]))];
+            SGPBBytes(3, boolPayload)]))];
     }
     return SGPBSerialize(fields);
 }
