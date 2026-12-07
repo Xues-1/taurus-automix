@@ -474,7 +474,7 @@ void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks,
             __block NSUInteger nextIndex = 0;
             __block NSUInteger active = 0;
             void (^__block pumpNext)(void) = nil;
-            __weak void (^weakPump)(void);
+            __block __weak void (^weakPump)(void) = nil;
 
             pumpNext = ^{
                 [stateLock lock];
@@ -492,8 +492,12 @@ void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks,
                         active--;
                         BOOL doneNow = (nextIndex >= stillMissing.count && active == 0);
                         [stateLock unlock];
-                        if (doneNow) finishOnce();
-                        else if (pumpNext) pumpNext();
+                        if (doneNow) {
+                            finishOnce();
+                        } else {
+                            void (^nextBlock)(void) = weakPump;
+                            if (nextBlock) nextBlock();
+                        }
                     });
                     [stateLock lock];
                 }
@@ -502,7 +506,6 @@ void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks,
                 if (emptyDone) finishOnce();
             };
             weakPump = pumpNext;
-            (void)weakPump;
             pumpNext();
         });
     });
