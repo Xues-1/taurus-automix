@@ -18,6 +18,7 @@ static BOOL sg_shuffling;
 static NSUInteger sg_shuffleGeneration;
 static NSString *sg_applied;
 static NSString *sg_lastShuffledContextURI;
+static NSString *sg_lastPrefetchPairKey;
 static NSString *sg_promptedContextURI;
 static NSString *sg_status = @"Waiting for player";
 static NSString *sg_lastTransition, *sg_lastTrackURI, *sg_lastEngine;
@@ -109,6 +110,44 @@ static BOOL eligibleState(id state) {
     return YES;
 }
 
+static void apply(void);
+
+static void prefetchActivePairIfNeeded(id state) {
+    if (!state || !SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching() || !eligibleState(state)) return;
+    id track = get(state, @"track");
+    id future = get(state, @"future");
+    id nextTrack = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
+    NSString *curURI = SGURIString(get(track, @"URI")) ?: @"";
+    NSString *nextURI = SGURIString(get(nextTrack, @"URI")) ?: @"";
+    if (!curURI.length && !nextURI.length) return;
+
+    SGAutoMixTrackFeatures *a = track ? SGAutoMixFeaturesForTrack(track) : nil;
+    SGAutoMixTrackFeatures *b = nextTrack ? SGAutoMixFeaturesForTrack(nextTrack) : nil;
+    BOOL needA = track && (!a || !isfinite(a.fadeOutTempoBPM) || a.fadeOutTempoBPM <= 0);
+    BOOL needB = nextTrack && (!b || !isfinite(b.fadeInTempoBPM) || b.fadeInTempoBPM <= 0);
+    if (!needA && !needB) return;
+
+    NSString *pairKey = [NSString stringWithFormat:@"%@|%@", curURI, nextURI];
+    if ([pairKey isEqualToString:sg_lastPrefetchPairKey]) return;
+    sg_lastPrefetchPairKey = [pairKey copy];
+
+    NSMutableArray *pair = [NSMutableArray arrayWithCapacity:2];
+    if (track) [pair addObject:track];
+    if (nextTrack) [pair addObject:nextTrack];
+    SGAutoMixPrefetchFeaturesForTracks(pair, ^(NSUInteger totalResolved, NSUInteger reccoCount, NSUInteger deezerCount, NSUInteger cacheCount) {
+        dispatch_block_t done = ^{
+            id latest = SGPlayerState() ?: sg_state;
+            if (latest && SGAutoMixEnabled() && eligibleState(latest)) {
+                apply();
+                SGAutoMixTempoEngineTickState(latest);
+                [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixStatusDidChangeNotification object:nil];
+            }
+        };
+        if (NSThread.isMainThread) done();
+        else dispatch_async(dispatch_get_main_queue(), done);
+    });
+}
+
 static void apply(void) {
     if (sg_writing) return;
     if (!SGAutoMixEnabled()) {
@@ -172,8 +211,12 @@ BOOL SGAutoMixApplyCurrentPlayback(void) {
     SGLog(@"automix: Apply enabled=%d state=%@ player=%@ preferences=%@ result=%@", SGAutoMixEnabled(),
         NSStringFromClass([state class]), NSStringFromClass([activePlayer class]), NSStringFromClass([sg_preferences class]), sg_status);
     BOOL ok = SGAutoMixEnabled() && state && eligibleState(state) && available(sg_preferences) && sg_applied != nil;
-    if (ok) SGAutoMixTempoEngineTickState(state);
-    else SGAutoMixTempoEngineReset();
+    if (ok) {
+        SGAutoMixTempoEngineTickState(state);
+        prefetchActivePairIfNeeded(state);
+    } else {
+        SGAutoMixTempoEngineReset();
+    }
     if (ok && SGAutoMixUsesBeatMatching() && SGAutoMixSmartShuffleEnabled()) {
         SGAutoMixTriggerSmartShuffle(YES);
     }
@@ -189,8 +232,17 @@ BOOL SGAutoMixPreviewTransition(void) {
     if (![player respondsToSelector:seekSelector] || ![sg_state respondsToSelector:durationSelector]
         || ![future isKindOfClass:NSArray.class] || ![future count]) return NO;
     double duration = ((double (*)(id, SEL))objc_msgSend)(sg_state, durationSelector);
-    if (!isfinite(duration) || duration <= 15) return NO;
-    ((id (*)(id, SEL, double))objc_msgSend)(player, seekSelector, duration - 15);
+    if (!isfinite(duration)) return NO;
+    NSInteger blendSecs = SGAutoMixUsesBeatMatching()
+        ? SGAutoMixAdaptiveBlendSeconds(get(sg_state, @"track"), [(NSArray *)future firstObject], SGAutoMixBlendSeconds(), NULL)
+        : SGAutoMixBlendSeconds();
+    double rampDur = MIN(6.0, MAX(3.0, blendSecs * 0.75));
+    double lead = MIN(22.0, MAX(16.0, blendSecs + rampDur + 3.0));
+    if (duration <= lead + 2.0) {
+        if (duration > 17.0) lead = 15.0;
+        else return NO;
+    }
+    ((id (*)(id, SEL, double))objc_msgSend)(player, seekSelector, duration - lead);
     SGAutoMixTempoEngineTickState(sg_state);
     return YES;
 }
@@ -223,6 +275,7 @@ void SGAutoMixPlayerStateChanged(id state) {
     // A track change reports the outgoing selection, not proof of an audible mix.
     if (SGAutoMixEnabled() && eligibleState(state)) {
         SGAutoMixTempoEngineTickState(state);
+        prefetchActivePairIfNeeded(state);
         id track = get(state, @"track");
         NSString *uri = SGURIString(get(track, @"URI"));
         if (uri.length && sg_lastTrackURI.length && ![uri isEqualToString:sg_lastTrackURI]) {
@@ -298,6 +351,7 @@ void SGAutoMixTriggerSmartShuffle(BOOL interactive) {
                         sg_shuffling = NO;
                         NSString *reason = !result.hasAcousticSignals ? @"no BPM data" : @"already optimal";
                         SGAutoMixTelemetryRecordShuffle(result, NO, reason);
+                        SGAutoMixTempoEngineTickState(SGPlayerState() ?: sg_state);
                         apply();
                     }
                 } else {

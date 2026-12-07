@@ -139,16 +139,17 @@ static void computePlanForCurrentPair(id track, id nextTrack) {
         return;
     }
 
-    if (delta > 0.08) {
+    if (delta > 0.12) {
         sg_bpmA = bpmA;
         sg_bpmB = bpmB;
-        sg_statusLine = [NSString stringWithFormat:@"DSP Tempo-Sync: skipped (%.1f%% BPM gap > 8%%)", delta * 100.0];
+        sg_statusLine = [NSString stringWithFormat:@"DSP Tempo-Sync: skipped (%.1f%% BPM gap > 12%%)", delta * 100.0];
+        SGLog(@"automix tempo: skipped (%.1f%% BPM gap > 12%%: %.0f vs %.0f)", delta * 100.0, bpmA, bpmB);
         return;
     }
 
     double mid = sqrt(bpmA * bpmB);
-    double outR = MAX(0.92, MIN(1.08, mid / bpmA));
-    double inR = MAX(0.92, MIN(1.08, mid / bpmB));
+    double outR = MAX(0.90, MIN(1.10, mid / bpmA));
+    double inR = MAX(0.90, MIN(1.10, mid / bpmB));
 
     sg_bpmA = bpmA;
     sg_bpmB = bpmB;
@@ -190,8 +191,15 @@ static void stepDSP(SPTPlayerState *state) {
 
     if (sg_phase == SGTempoPhaseIntroSettle) {
         CFAbsoluteTime elapsed = CFAbsoluteTimeGetCurrent() - sg_settleStartTime;
+        const double holdSecs = 0.8;
         const double rampSecs = 3.5;
-        double t = elapsed / rampSecs;
+        if (elapsed < holdSecs) {
+            setCommandedSpeed(sg_settleStartSpeed);
+            sg_statusLine = [NSString stringWithFormat:@"DSP Tempo-Sync: locking %.3fx", sg_settleStartSpeed];
+            scheduleTimer(0.066);
+            return;
+        }
+        double t = (elapsed - holdSecs) / rampSecs;
         if (t < 1.0) {
             double e = smoothstepCosine(t);
             double speed = sg_settleStartSpeed + (sg_baseSpeed - sg_settleStartSpeed) * e;
@@ -257,8 +265,13 @@ static void stepDSP(SPTPlayerState *state) {
 
     // Phase 1a: Solo outro ramp BEFORE crossfade starts
     if (remaining <= sg_blendSecs + rampDur && remaining > sg_blendSecs) {
+        BOOL entering = (sg_phase != SGTempoPhaseSoloOutroRamp);
         if (sg_phase == SGTempoPhaseIdle) sg_baseSpeed = SGPlayerSpeed();
         sg_phase = SGTempoPhaseSoloOutroRamp;
+        if (entering) {
+            SGLog(@"automix tempo: solo outro ramp %.0f -> %.1f -> %.0f BPM (target %.3fx over %.1fs)",
+                  sg_bpmA, sg_midBPM, sg_bpmB, sg_outTargetRatio, rampDur);
+        }
         if (sg_currentURI.length) sg_engagedOutgoingURI = [sg_currentURI copy];
 
         double intoRamp = (sg_blendSecs + rampDur) - remaining;
@@ -326,6 +339,7 @@ void SGAutoMixTempoEngineTickState(id state) {
             sg_phase = SGTempoPhaseIntroSettle;
             sg_settleStartTime = CFAbsoluteTimeGetCurrent();
             sg_settleStartSpeed = sg_lastCommandedSpeed;
+            SGLog(@"automix tempo: intro settle from %.3fx -> %.3fx", sg_settleStartSpeed, sg_baseSpeed);
             stepDSP(st);
             return;
         } else {
