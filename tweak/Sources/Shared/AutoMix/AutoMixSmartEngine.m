@@ -12,6 +12,8 @@
 #import <objc/message.h>
 #include <math.h>
 
+NSNotificationName const SGAutoMixStatusDidChangeNotification = @"spotifyglass.automix.statusChanged";
+
 static BOOL sg_shuffling;
 static NSUInteger sg_shuffleGeneration;
 static NSString *sg_lastShuffledContextURI;
@@ -74,15 +76,33 @@ BOOL SGAutoMixContextAllowed(NSString *uri) {
            [kind isEqualToString:@"station"] || [kind isEqualToString:@"radio"] || [kind isEqualToString:@"artist"];
 }
 
-static BOOL trackAllowed(NSString *uri) {
-    return [uri isKindOfClass:NSString.class] && [uri hasPrefix:@"spotify:track:"];
+BOOL SGAutoMixTrackAllowed(NSString *uri, NSString *provider) {
+    if (![uri isKindOfClass:NSString.class] || ![uri hasPrefix:@"spotify:track:"]) return NO;
+    return YES;
+}
+
+BOOL SGAutoMixHasTransition(NSDictionary *metadata) {
+    if (![metadata isKindOfClass:NSDictionary.class]) return NO;
+    id uri = metadata[@"automix.transition_uri"];
+    if ([uri isKindOfClass:NSString.class] && [uri length]) return YES;
+    for (NSString *key in @[@"audio.fade_out_duration", @"audio.fade_overlap", @"automix.fade_out_cuepoint.position"]) {
+        id value = metadata[key];
+        double number = 0;
+        if ([value isKindOfClass:NSNumber.class]) number = [value doubleValue];
+        else if ([value isKindOfClass:NSString.class]) {
+            NSScanner *scanner = [NSScanner scannerWithString:value];
+            if (![scanner scanDouble:&number] || !scanner.isAtEnd) continue;
+        } else continue;
+        if (isfinite(number) && number > 0) return YES;
+    }
+    return NO;
 }
 
 static BOOL eligibleState(SPTPlayerState *state) {
     if (!state) return NO;
     NSString *ctx = SGURIString(state.contextURI);
     NSString *uri = SGURIString(state.track.URI);
-    return SGAutoMixContextAllowed(ctx) && trackAllowed(uri);
+    return SGAutoMixContextAllowed(ctx) && SGAutoMixTrackAllowed(uri, state.track.provider);
 }
 
 static void prefetchActivePairIfNeeded(SPTPlayerState *state) {

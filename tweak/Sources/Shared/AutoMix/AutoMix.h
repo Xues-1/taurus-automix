@@ -37,6 +37,7 @@ BOOL SGTransitionSettingsRead(SGTransitionSettings *settings);
 BOOL SGTransitionSettingsWrite(SGTransitionSettings settings);
 // Main thread, object nil: one of the three settings was set, by either page or by Spotify itself.
 FOUNDATION_EXPORT NSNotificationName const SGTransitionSettingsDidChangeNotification;
+FOUNDATION_EXPORT NSNotificationName const SGAutoMixStatusDidChangeNotification;
 
 // The switch's work: saves Spotify's settings and applies the style, or puts them back.
 void SGAutoMixApply(BOOL on);
@@ -56,6 +57,8 @@ BOOL SGAutoMixEnabled(void);
 BOOL SGAutoMixUsesBeatMatching(void);
 NSInteger SGAutoMixBlendSeconds(void);
 BOOL SGAutoMixContextAllowed(NSString *uri);
+BOOL SGAutoMixTrackAllowed(NSString *uri, NSString *provider);
+BOOL SGAutoMixHasTransition(NSDictionary *metadata);
 BOOL SGAutoMixSmartShuffleEnabled(void);
 BOOL SGAutoMixPreserveHandQueue(void);
 BOOL SGAutoMixTempoSyncEnabled(void);
