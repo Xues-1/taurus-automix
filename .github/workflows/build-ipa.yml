@@ -5,8 +5,18 @@ on:
     inputs:
       ipa_url:
         description: "Decrypted Spotify IPA URL (Dropbox share links accepted)"
-        required: true
+        required: false
+        default: ""
         type: string
+      release_tag:
+        description: "Optional GitHub release tag in this repo holding a decrypted Spotify IPA (e.g. base-ipa)"
+        required: false
+        default: ""
+        type: string
+      include_flex:
+        description: "Include FLEX debug tools (for live USB inspection)"
+        type: boolean
+        default: false
       upload_method:
         description: "Where to put the result"
         default: artifacts
@@ -85,6 +95,8 @@ jobs:
           HOPS: ${{ inputs.runner_hops || 0 }}
           CURRENT_RUNNER: ${{ inputs.runner || 'macos-latest' }}
           IN_IPA_URL: ${{ inputs.ipa_url }}
+          IN_RELEASE_TAG: ${{ inputs.release_tag }}
+          IN_INCLUDE_FLEX: ${{ inputs.include_flex }}
           IN_UPLOAD_METHOD: ${{ inputs.upload_method }}
           IN_REMOVE_PLUGINS: ${{ inputs.remove_plugins }}
           IN_ENABLE_WIREGUARD: ${{ inputs.enable_wireguard }}
@@ -140,6 +152,8 @@ jobs:
 
           inputs = {
               "ipa_url": os.environ["IN_IPA_URL"],
+              "release_tag": os.environ["IN_RELEASE_TAG"],
+              "include_flex": os.environ["IN_INCLUDE_FLEX"] or "false",
               "upload_method": os.environ["IN_UPLOAD_METHOD"] or "artifacts",
               "remove_plugins": os.environ["IN_REMOVE_PLUGINS"] or "false",
               "enable_wireguard": os.environ["IN_ENABLE_WIREGUARD"] or "true",
@@ -208,9 +222,28 @@ jobs:
 
       - name: Download IPA
         env:
+          GH_TOKEN: ${{ github.token }}
           IPA_URL: ${{ inputs.ipa_url }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           mkdir -p ipa
+          if [ -n "$RELEASE_TAG" ]; then
+            echo "Downloading base IPA from release tag $RELEASE_TAG..."
+            gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --pattern "*.ipa" --dir ipa
+            FIRST_IPA="$(find ipa -maxdepth 1 -name '*.ipa' | head -n 1)"
+            if [ -z "$FIRST_IPA" ]; then
+              echo "::error::No .ipa asset found in release $RELEASE_TAG"
+              exit 1
+            fi
+            if [ "$FIRST_IPA" != "ipa/spotify.ipa" ]; then
+              mv "$FIRST_IPA" ipa/spotify.ipa
+            fi
+            exit 0
+          fi
+          if [ -z "$IPA_URL" ]; then
+            echo "::error::Provide either ipa_url or release_tag"
+            exit 1
+          fi
           IPA_URL="$(python3 -B - <<'PY'
           import os
           from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -267,7 +300,8 @@ jobs:
           set -o pipefail
           # The pipeline keeps Spotify's ID when it is given none.
           if [[ "$BUNDLE_ID" == "com.spotify.client" ]]; then export BUNDLE_ID=; fi
-          if make release IPA=ipa/spotify.ipa NO_PLUGINS=${{ inputs.remove_plugins && '1' || '0' }} 2>&1 | tee "$RUNNER_TEMP/ipa-build.log"; then
+          TARGET="${{ inputs.include_flex && 'build' || 'release' }}"
+          if make "$TARGET" IPA=ipa/spotify.ipa NO_PLUGINS=${{ inputs.remove_plugins && '1' || '0' }} 2>&1 | tee "$RUNNER_TEMP/ipa-build.log"; then
             exit 0
           else
             status=$?

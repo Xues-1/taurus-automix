@@ -6,6 +6,7 @@
 #import "Shared/SpotifyPrefs/SpotifyPrefs.h"
 #import "Shared/WireGuard/SGWGABI.h"
 #import "AutoMix.h"
+#import "AutoMixSmartEngine.h"
 #import "SGTransitionFactsInternal.h"
 
 @interface SPTCoreProductState : NSObject
@@ -82,6 +83,7 @@ void SGAutoMixApply(BOOL on) {
         [defaults removeObjectForKey:SGKeyAutoMixSaved];
         SGLog(@"automix: off, Spotify back to %@", describe(before));
     }
+    SGAutoMixSmartSettingsChanged();
 }
 
 // The saved array is there exactly while the switch has taken effect, so a mismatch is a switch flipped before
@@ -102,6 +104,7 @@ void SGAutoMixSetStyle(SGAutoMixStyle style) {
     SGSetInt(SGKeyAutoMixStyle, style);
     SGTransitionSettings s;
     if (SGFlag(SGKeyAutoMix, NO) && SGTransitionSettingsRead(&s)) applyStyle(style, s.milliseconds);
+    SGAutoMixSmartSettingsChanged();
 }
 
 void SGAutoMixSetSeconds(NSInteger seconds) {
@@ -113,6 +116,7 @@ void SGAutoMixSetSeconds(NSInteger seconds) {
     s.milliseconds = seconds * 1000;
     if (SGFlag(SGKeyAutoMix, NO)) s.crossfade = YES;
     SGTransitionSettingsWrite(s);
+    SGAutoMixSmartSettingsChanged();
 }
 
 static NSString *productString(NSString *key, BOOL *compatible) {
@@ -308,5 +312,8 @@ NSDictionary *SGAutoMixProbeCommand(NSDictionary *p, NSString **error) {
     }
     SGRequireClasses(@[@"SPTCoreProductState"]);
     if (SGFlag(SGKeyAutoMix, NO)) startProbe();
-    dispatch_async(dispatch_get_main_queue(), ^{ SGAutoMixStartTransitionObserver(); });
+    dispatch_async(dispatch_get_main_queue(), ^{
+        SGAutoMixStartTransitionObserver();
+        SGAutoMixSmartEngineStart();
+    });
 }

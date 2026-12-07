@@ -4,9 +4,11 @@
 // It has no restart note: Spotify's player takes a new setting at the next track change, and the player follows
 // its options at once.
 #import "Core/SGCore.h"
+#import "Core/SGTopController.h"
 #import "Settings/SGModPage.h"
 #import "AutoMix.h"
 #import "AutoMixPreview.h"
+#import "AutoMixSmartEngine.h"
 
 // Spotify's own crossfade slider (Settings > Playback) runs from 0, which is off and is the switch here, to 12 s.
 static const double kShortest = 1, kLongest = 12, kUnread = 5;
@@ -94,8 +96,55 @@ UIViewController *SGAutoMixSettingsPage(void) {
     NSString *note = SGL(@"settings.automix.footer.style", @"Beat-matched works only on some playlists Spotify made. For your own playlists, also turn on Mix in Spotify's queue or the playlist's ⋯ menu.");
     if (!SGAutoMixAccountAllows())
         note = [NSString stringWithFormat:@"%@ %@", SGL(@"settings.automix.footer.note", @"AutoMix needs Premium, or Spoof Premium under Premium, ads & privacy."), note];
+
+    SGModRow *tempoSync = SGSwitchRow(@"Tempo-sync transitions", @"Pitch-locked speed ramping between songs (Apple Music style)", SGKeyAutoMixTempoSync);
+    tempoSync.waitsOn = SGKeyAutoMix;
+    tempoSync.changed = ^(BOOL on) { SGAutoMixSmartSettingsChanged(); };
+
+    SGModRow *transitionDSP = SGSwitchRow(@"Transition EQ & echo", @"DJ filter sweep, beat-synced vocal echo, and loudness leveling", SGKeyAutoMixTransitionDSP);
+    transitionDSP.waitsOn = SGKeyAutoMix;
+    transitionDSP.changed = ^(BOOL on) { SGAutoMixSmartSettingsChanged(); };
+
+    SGModRow *smartShuffle = SGSwitchRow(@"Smart queue shuffle", @"Reorder only the active queue for beat-matched transitions", SGKeyAutoMixSmartShuffle);
+    smartShuffle.waitsOn = SGKeyAutoMix;
+
+    SGModRow *preserveQueue = SGSwitchRow(@"Keep hand-queued first", @"Leave songs you manually queued at the front", SGKeyAutoMixPreserveQueue);
+    preserveQueue.waitsOn = SGKeyAutoMix;
+
+    SGModRow *hitRate = SGStatRow(@"Session hit rate", ^NSString *{ return SGAutoMixSmartTelemetrySummary(); });
+    SGModRow *queueStatus = SGStatRow(@"Queue optimizer", ^NSString *{ return SGAutoMixSmartShuffleStatus(); });
+
+    SGModRow *optimize = SGActionRow(@"Optimize current queue", @"Score upcoming tracks and reorder the active queue", ^{
+        SGAutoMixSmartTriggerShuffle(YES);
+    });
+    optimize.waitsOn = SGKeyAutoMix;
+
+    SGModRow *previewAction = SGActionRow(@"Preview next transition", @"Jump to the final 16-22 seconds of this song", ^{
+        BOOL started = SGAutoMixSmartPreviewTransition();
+        UIViewController *top = SGTopControllerInWindow(SGAppWindow(), nil, nil);
+        if (!top || top.presentedViewController) return;
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:started ? @"Preview started" : @"Can't preview yet"
+            message:started ? @"The song is moving to its final transition window. Listen for the tempo ramp, filter sweep, and beat-synced blend."
+                : @"Play a music playlist or album on this iPhone with another song queued. The current song must be longer than 17 seconds."
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+        [top presentViewController:alert animated:YES completion:nil];
+    });
+    previewAction.waitsOn = SGKeyAutoMix;
+
+    SGModRow *detailsAction = SGStatActionRow(@"Transition details", @"BPM, Camelot key, DSP, and session hit rate", nil, ^{
+        UIViewController *top = SGTopControllerInWindow(SGAppWindow(), nil, nil);
+        if (!top || top.presentedViewController) return;
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Transition details"
+            message:SGAutoMixSmartDetails() preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+        [top presentViewController:alert animated:YES completion:nil];
+    });
+
     SGAutoMixPage *page = [[SGAutoMixPage alloc] initWithTitle:SGL(@"settings.automix.title", @"AutoMix") intro:nil sections:@[
         SGNotedSection(nil, @[toggle, style, blend], note),
+        SGSection(@"Smart AutoMix Engine", @[tempoSync, transitionDSP, smartShuffle, preserveQueue]),
+        SGSection(@"Try it & Status", @[optimize, previewAction, hitRate, queueStatus, detailsAction]),
         SGNotedSection(nil, player, SGL(@"settings.automix.player.footer", @"In the redesigned player. The progress bar and the cover show crossfades only, as Spotify gives no times for a beat-matched blend.")),
     ] footer:nil];
     page.preview = preview;

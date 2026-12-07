@@ -18,6 +18,10 @@
 #define SGKeyAutoMixStyle @"spotifyglass.automix.style"
 // Spotify's [automix, crossfade, crossfade time] from before the switch went on; set only while it is on.
 #define SGKeyAutoMixSaved @"spotifyglass.automix.saved"
+#define SGKeyAutoMixSmartShuffle @"spotifyglass.automix.smartShuffle"
+#define SGKeyAutoMixPreserveQueue @"spotifyglass.automix.preserveQueue"
+#define SGKeyAutoMixTempoSync @"spotifyglass.automix.tempoSync"
+#define SGKeyAutoMixTransitionDSP @"spotifyglass.automix.transitionDSP"
 
 typedef NS_ENUM(NSInteger, SGAutoMixStyle) { SGAutoMixBeatMatched, SGAutoMixCrossfade };
 
@@ -47,3 +51,12 @@ BOOL SGAutoMixAccountAllows(void);
 
 UIViewController *SGAutoMixSettingsPage(void);
 NSString *SGAutoMixSummary(void);   // On or Off, beside the root page's row
+
+BOOL SGAutoMixEnabled(void);
+BOOL SGAutoMixUsesBeatMatching(void);
+NSInteger SGAutoMixBlendSeconds(void);
+BOOL SGAutoMixContextAllowed(NSString *uri);
+BOOL SGAutoMixSmartShuffleEnabled(void);
+BOOL SGAutoMixPreserveHandQueue(void);
+BOOL SGAutoMixTempoSyncEnabled(void);
+BOOL SGAutoMixTransitionDSPEnabled(void);
