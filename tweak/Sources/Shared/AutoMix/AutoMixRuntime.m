@@ -1,4 +1,11 @@
 #import "AutoMix.h"
+#import "AutoMixEchoOutDSP.h"
+#import "AutoMixFallbackUI.h"
+#import "AutoMixMetadataProvider.h"
+#import "AutoMixPlayerBridge.h"
+#import "AutoMixQueueEngine.h"
+#import "AutoMixTelemetry.h"
+#import "SGTransitionFacts.h"
 #import "Core/SGPrefs.h"
 #import "Core/SGLog.h"
 #import "Shared/Player/PlayerState.h"
@@ -9,10 +16,20 @@ static id sg_preferences;
 static id sg_state;
 static __weak id sg_player;
 static BOOL sg_writing;
+static BOOL sg_shuffling;
+static NSUInteger sg_shuffleGeneration;
 static NSString *sg_applied;
+static NSString *sg_lastShuffledContextURI;
+static NSString *sg_lastPrefetchPairKey;
+static NSString *sg_promptedContextURI;
+static NSString *sg_armedPairKey;
 static NSString *sg_status = @"Waiting for Spotify's player";
 static NSString *sg_lastTransition, *sg_lastTrackURI, *sg_lastEngine;
 static NSString *const kSavedPreferences = @"spotifyglass.automix.savedPreferences";
+
+id SGAutoMixSpotifyPreferences(void) {
+    return sg_preferences;
+}
 
 static id get(id object, NSString *name) {
     SEL selector = NSSelectorFromString(name);
@@ -100,25 +117,81 @@ static BOOL eligibleState(id state) {
     return YES;
 }
 
+static void apply(void);
+
+static void prefetchActivePairIfNeeded(id state) {
+    if (!state || !SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching() || !eligibleState(state)) return;
+    id track = get(state, @"track");
+    id future = get(state, @"future");
+    id nextTrack = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
+    NSString *curURI = SGURIString(get(track, @"URI")) ?: @"";
+    NSString *nextURI = SGURIString(get(nextTrack, @"URI")) ?: @"";
+    if (!curURI.length && !nextURI.length) return;
+
+    SGAutoMixTrackFeatures *a = track ? SGAutoMixFeaturesForTrack(track) : nil;
+    SGAutoMixTrackFeatures *b = nextTrack ? SGAutoMixFeaturesForTrack(nextTrack) : nil;
+    BOOL needA = track && (!a || !isfinite(a.fadeOutTempoBPM) || a.fadeOutTempoBPM <= 0);
+    BOOL needB = nextTrack && (!b || !isfinite(b.fadeInTempoBPM) || b.fadeInTempoBPM <= 0);
+    if (!needA && !needB) return;
+
+    NSString *pairKey = [NSString stringWithFormat:@"%@|%@", curURI, nextURI];
+    if ([pairKey isEqualToString:sg_lastPrefetchPairKey]) return;
+    sg_lastPrefetchPairKey = [pairKey copy];
+
+    NSMutableArray *pair = [NSMutableArray arrayWithCapacity:2];
+    if (track) [pair addObject:track];
+    if (nextTrack) [pair addObject:nextTrack];
+    SGAutoMixPrefetchFeaturesForTracks(pair, ^(NSUInteger totalResolved, NSUInteger reccoCount, NSUInteger deezerCount, NSUInteger cacheCount) {
+        dispatch_block_t done = ^{
+            id latest = SGPlayerState() ?: sg_state;
+            if (latest && SGAutoMixEnabled() && eligibleState(latest)) {
+                sg_state = latest;
+                apply();
+            }
+        };
+        if (NSThread.isMainThread) done();
+        else dispatch_async(dispatch_get_main_queue(), done);
+    });
+}
+
 static void apply(void) {
     if (sg_writing) return;
     if (!SGAutoMixEnabled()) {
+        SGAutoMixEchoOutDSPDisarm();
+        sg_armedPairKey = nil;
         restorePreferences();
+        SGAutoMixUpdateTransitionFacts(nil, SGTransitionKindNone, NO, 0, 0, 0, 0);
         setStatus(@"Off · Spotify's playback settings");
         return;
     }
     if (!sg_state) { setStatus(@"Waiting for Spotify's player"); return; }
     if (!eligibleState(sg_state)) {
+        SGAutoMixEchoOutDSPDisarm();
+        sg_armedPairKey = nil;
         restorePreferences();
+        SGAutoMixUpdateTransitionFacts(nil, SGTransitionKindNone, NO, 0, 0, 0, 0);
         setStatus(@"Spotify's settings · outside selected music contexts");
         return;
     }
     if (!available(sg_preferences)) { setStatus(@"Waiting for Spotify's playback preferences"); return; }
+
     id track = get(sg_state, @"track");
+    id future = get(sg_state, @"future");
+    id nextTrack = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
     BOOL planned = SGAutoMixHasTransition(metadata(track));
     BOOL beat = SGAutoMixUsesBeatMatching();
+
+    NSString *blendReason = nil;
+    BOOL isClash = NO;
+    NSInteger blendSecs = SGAutoMixBlendSeconds();
+    if (beat && !planned) {
+        blendSecs = SGAutoMixAdaptiveBlendSeconds(track, nextTrack, blendSecs, &blendReason, &isClash);
+    }
+    BOOL echoMode = (beat && !planned && isClash && SGAutoMixEchoOutEnabled());
+    if (echoMode) blendSecs = 1;
+
     BOOL fade = !beat || !planned;
-    NSInteger time = fade ? SGAutoMixBlendSeconds() * 1000 : 0;
+    NSInteger time = fade ? blendSecs * 1000 : 0;
     NSString *signature = [NSString stringWithFormat:@"%d:%d:%ld", beat, fade, (long)time];
     if (![signature isEqualToString:sg_applied]) {
         if (!snapshot()) {
@@ -129,8 +202,48 @@ static void apply(void) {
         if (!writePreferences(beat, fade, time)) { setStatus(@"Spotify's playback preferences unavailable"); return; }
         sg_applied = signature;
     }
-    if (beat && planned) setStatus(@"Next transition · Spotify plan");
-    else setStatus([NSString stringWithFormat:beat ? @"Next transition · %ld s crossfade (no Spotify plan)" : @"Next transition · %ld s crossfade", (long)SGAutoMixBlendSeconds()]);
+
+    SEL durSel = NSSelectorFromString(@"duration");
+    double duration = [sg_state respondsToSelector:durSel] ? ((double (*)(id, SEL))objc_msgSend)(sg_state, durSel) : 0;
+    if (!isfinite(duration) || duration < 0) duration = 0;
+
+    if (beat && planned) {
+        // Strict Tier 1 DSP bypass: never layer custom DSP over Spotify's native beat-matched mix
+        SGAutoMixEchoOutDSPDisarm();
+        sg_armedPairKey = nil;
+        SGAutoMixUpdateTransitionFacts(sg_state, SGTransitionKindSpotifyAutomix, NO, 0, 0, 0, 0);
+        setStatus(@"Tier 1 · Spotify beat-matched");
+    } else if (echoMode) {
+        BOOL paused = [sg_state respondsToSelector:@selector(isPaused)] && [(SPTPlayerState *)sg_state isPaused];
+        double pos = paused ? [(SPTPlayerState *)sg_state positionAsOfTimestamp] : [(SPTPlayerState *)sg_state position];
+        double remaining = (duration > 0 && isfinite(pos)) ? (duration - pos) : 0;
+        NSString *curURI = SGURIString(get(track, @"URI")) ?: @"";
+        NSString *nextURI = SGURIString(get(nextTrack, @"URI")) ?: @"";
+        NSString *pairKey = [NSString stringWithFormat:@"%@|%@", curURI, nextURI];
+        if (!paused && remaining > 2.5) {
+            if (![pairKey isEqualToString:sg_armedPairKey]) {
+                SGAutoMixTrackFeatures *a = track ? SGAutoMixFeaturesForTrack(track) : nil;
+                double beatSec = (a && isfinite(a.fadeOutTempoBPM) && a.fadeOutTempoBPM > 0) ? (60.0 / a.fadeOutTempoBPM) : 0.50;
+                SGAutoMixEchoOutDSPArm(remaining, beatSec);
+                sg_armedPairKey = [pairKey copy];
+            }
+        } else if (paused) {
+            SGAutoMixEchoOutDSPDisarm();
+            sg_armedPairKey = nil;
+        }
+        SGAutoMixUpdateTransitionFacts(sg_state, SGTransitionKindEchoOut, duration > 1.0, MAX(0, duration - 1.0), duration, 0, 1.0);
+        setStatus(@"Tier 3B · Echo-out (dry Track B)");
+    } else {
+        SGAutoMixEchoOutDSPDisarm();
+        sg_armedPairKey = nil;
+        SGAutoMixUpdateTransitionFacts(sg_state, SGTransitionKindCrossfade, duration > blendSecs,
+                                       MAX(0, duration - blendSecs), duration, 0, blendSecs);
+        if (beat) {
+            setStatus([NSString stringWithFormat:@"Tier 3A · %lds (%@)", (long)blendSecs, blendReason ?: @"bar-aligned"]);
+        } else {
+            setStatus([NSString stringWithFormat:@"Crossfade · %lds", (long)blendSecs]);
+        }
+    }
 }
 
 void SGAutoMixPlayerAvailable(id player) {
@@ -143,18 +256,28 @@ void SGAutoMixPlayerAvailable(id player) {
 
 BOOL SGAutoMixApplyCurrentPlayback(void) {
     if (!NSThread.isMainThread) return NO;
-    id state = SGPlayerState() ?: get(sg_player, @"state") ?: sg_state;
+    id activePlayer = SGAutoMixPlayerBridgeActivePlayer() ?: sg_player;
+    id state = SGPlayerState() ?: get(activePlayer, @"state") ?: sg_state;
     if (state) sg_state = state;
     sg_applied = nil;
+    sg_armedPairKey = nil;
+    sg_lastShuffledContextURI = nil;
     apply();
     SGLog(@"automix: Apply enabled=%d state=%@ player=%@ preferences=%@ result=%@", SGAutoMixEnabled(),
-        NSStringFromClass([state class]), NSStringFromClass([sg_player class]), NSStringFromClass([sg_preferences class]), sg_status);
-    return SGAutoMixEnabled() && state && eligibleState(state) && available(sg_preferences) && sg_applied != nil;
+        NSStringFromClass([state class]), NSStringFromClass([activePlayer class]), NSStringFromClass([sg_preferences class]), sg_status);
+    BOOL ok = SGAutoMixEnabled() && state && eligibleState(state) && available(sg_preferences) && sg_applied != nil;
+    if (ok) {
+        prefetchActivePairIfNeeded(state);
+        if (SGAutoMixUsesBeatMatching() && SGAutoMixSmartShuffleEnabled()) {
+            SGAutoMixTriggerSmartShuffle(YES);
+        }
+    }
+    return ok;
 }
 
 BOOL SGAutoMixPreviewTransition(void) {
     if (!SGAutoMixApplyCurrentPlayback()) return NO;
-    id player = sg_player;
+    id player = SGAutoMixPlayerBridgeActivePlayer() ?: sg_player;
     SEL durationSelector = NSSelectorFromString(@"duration");
     SEL seekSelector = NSSelectorFromString(@"seekTo:");
     id future = get(sg_state, @"future");
@@ -163,6 +286,17 @@ BOOL SGAutoMixPreviewTransition(void) {
     double duration = ((double (*)(id, SEL))objc_msgSend)(sg_state, durationSelector);
     if (!isfinite(duration) || duration <= 15) return NO;
     ((id (*)(id, SEL, double))objc_msgSend)(player, seekSelector, duration - 15);
+    sg_armedPairKey = nil;
+    id track = get(sg_state, @"track");
+    id nextTrack = [(NSArray *)future firstObject];
+    BOOL planned = SGAutoMixHasTransition(metadata(track));
+    BOOL isClash = NO;
+    SGAutoMixAdaptiveBlendSeconds(track, nextTrack, SGAutoMixBlendSeconds(), NULL, &isClash);
+    if (!planned && SGAutoMixUsesBeatMatching() && isClash && SGAutoMixEchoOutEnabled()) {
+        SGAutoMixTrackFeatures *a = track ? SGAutoMixFeaturesForTrack(track) : nil;
+        double beatSec = (a && isfinite(a.fadeOutTempoBPM) && a.fadeOutTempoBPM > 0) ? (60.0 / a.fadeOutTempoBPM) : 0.50;
+        SGAutoMixEchoOutDSPArm(15.0, beatSec);
+    }
     return YES;
 }
 
@@ -193,12 +327,20 @@ void SGAutoMixPlayerStateChanged(id state) {
     sg_state = state;
     // A track change reports the outgoing selection, not proof of an audible mix.
     if (SGAutoMixEnabled() && eligibleState(state)) {
+        prefetchActivePairIfNeeded(state);
         id track = get(state, @"track");
         NSString *uri = SGURIString(get(track, @"URI"));
         if (uri.length && sg_lastTrackURI.length && ![uri isEqualToString:sg_lastTrackURI]) {
+            BOOL wasServer = [sg_lastEngine isEqualToString:@"Tier 1 (Spotify)"];
+            BOOL wasEcho = [sg_lastEngine isEqualToString:@"Tier 3B (Echo-Out)"];
+            if (wasEcho) SGAutoMixEchoOutDSPOnTrackSwitch();
+            else SGAutoMixEchoOutDSPDisarm();
+            sg_armedPairKey = nil;
+            SGAutoMixTelemetryRecordTransition(wasServer, wasEcho);
+
             NSString *title = get(track, @"trackTitle");
             if (![title isKindOfClass:NSString.class]) title = nil;
-            NSString *engine = sg_lastEngine ?: @"Spotify settings";
+            NSString *engine = sg_lastEngine ?: @"Tier 3A (Fade)";
             NSDateFormatter *clock = [NSDateFormatter new];
             clock.dateFormat = @"HH:mm";
             sg_lastTransition = [NSString stringWithFormat:@"%@ · %@ · %@",
@@ -207,13 +349,98 @@ void SGAutoMixPlayerStateChanged(id state) {
             [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixStatusDidChangeNotification object:nil];
         }
         sg_lastTrackURI = [uri copy];
-        sg_lastEngine = SGAutoMixUsesBeatMatching() && SGAutoMixHasTransition(metadata(track)) ?
-            @"Spotify plan selected" : @"crossfade selected";
+        id future = get(state, @"future");
+        id nextTrack = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
+        BOOL planned = SGAutoMixUsesBeatMatching() && SGAutoMixHasTransition(metadata(track));
+        BOOL isClash = NO;
+        if (SGAutoMixUsesBeatMatching() && !planned) {
+            SGAutoMixAdaptiveBlendSeconds(track, nextTrack, SGAutoMixBlendSeconds(), NULL, &isClash);
+        }
+        sg_lastEngine = planned ? @"Tier 1 (Spotify)"
+            : ((SGAutoMixUsesBeatMatching() && isClash && SGAutoMixEchoOutEnabled()) ? @"Tier 3B (Echo-Out)" : @"Tier 3A (Fade)");
+
+        BOOL paused = [state respondsToSelector:@selector(isPaused)] && [(SPTPlayerState *)state isPaused];
+        NSString *ctxURI = SGURIString(get(state, @"contextURI"));
+        if (!paused && SGAutoMixUsesBeatMatching() && SGAutoMixSmartShuffleEnabled()
+            && ctxURI.length && ![ctxURI isEqualToString:sg_lastShuffledContextURI]) {
+            SGAutoMixTriggerSmartShuffle(NO);
+        }
     } else {
         sg_lastTrackURI = nil;
         sg_lastEngine = nil;
+        sg_armedPairKey = nil;
+        SGAutoMixEchoOutDSPDisarm();
     }
     apply();
+}
+
+void SGAutoMixSwitchToCrossfadeFallback(void) {
+    SGSetInt(SGKeyAutoMixStyle, 1);
+    SGAutoMixSettingsChanged();
+    SGLog(@"automix: switched to Crossfade fallback");
+}
+
+void SGAutoMixTriggerSmartShuffle(BOOL interactive) {
+    dispatch_block_t run = ^{
+        if (sg_shuffling) return;
+        if (!SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching()) return;
+        id state = SGPlayerState() ?: sg_state;
+        if (!state || !eligibleState(state)) return;
+
+        NSString *ctxURI = SGURIString(get(state, @"contextURI")) ?: @"";
+        if (!interactive && ctxURI.length && [ctxURI isEqualToString:sg_lastShuffledContextURI]) return;
+
+        sg_shuffling = YES;
+        NSUInteger gen = ++sg_shuffleGeneration;
+        SGAutoMixTelemetrySetShuffling(YES);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (sg_shuffling && sg_shuffleGeneration == gen) {
+                sg_shuffling = NO;
+                SGAutoMixTelemetrySetShuffling(NO);
+                SGLog(@"automix: smart shuffle watchdog reset after 12s");
+            }
+        });
+        SGAutoMixPlayerBridgeFetchQueue(^(id currentTrack, NSArray *futureTracks, id queueObject, NSString *revision) {
+            SGAutoMixEngineComputeOrder(currentTrack, futureTracks, SGAutoMixPreserveHandQueue(), ^(SGAutoMixEngineResult *result) {
+                if (sg_shuffleGeneration != gen) return;
+                if (result.status == SGAutoMixPreflightReady) {
+                    if (ctxURI.length) sg_lastShuffledContextURI = [ctxURI copy];
+                    if (result.hasAcousticSignals && result.orderChanged) {
+                        SGAutoMixPlayerBridgeApplyQueue(result.reorderedTracks, queueObject, revision, ^(BOOL applied, NSString *reason) {
+                            if (sg_shuffleGeneration != gen) return;
+                            sg_shuffling = NO;
+                            SGAutoMixTelemetryRecordShuffle(result, applied, reason);
+                            SGLog(@"automix: smart shuffle applied=%d (%@)", applied, reason ?: @"ok");
+                            apply();
+                        });
+                    } else {
+                        sg_shuffling = NO;
+                        NSString *reason = !result.hasAcousticSignals ? @"no BPM data" : @"already optimal";
+                        SGAutoMixTelemetryRecordShuffle(result, NO, reason);
+                        apply();
+                    }
+                } else {
+                    sg_shuffling = NO;
+                    SGAutoMixTelemetryRecordShuffle(result, NO, result.shortSummary);
+                    if (result.status == SGAutoMixPreflightInsufficientTracks || result.status == SGAutoMixPreflightLowMixability) {
+                        BOOL shouldPrompt = interactive || (ctxURI.length && ![ctxURI isEqualToString:sg_promptedContextURI]);
+                        if (shouldPrompt) {
+                            if (ctxURI.length) sg_promptedContextURI = [ctxURI copy];
+                            SGAutoMixPresentFallbackPrompt(result, ^{
+                                SGAutoMixSwitchToCrossfadeFallback();
+                            });
+                        }
+                    }
+                }
+            });
+        });
+    };
+    if (NSThread.isMainThread) run();
+    else dispatch_async(dispatch_get_main_queue(), run);
+}
+
+NSString *SGAutoMixShuffleStatus(void) {
+    return SGAutoMixTelemetryShuffleStatus();
 }
 
 void SGAutoMixSettingsChanged(void) {
@@ -261,6 +488,7 @@ BOOL SGAutoMixMixWindow(double *outStart, double *outEnd, NSString **outNext) {
     // configured crossfade over the song's end, so the pill and the sound always name one window.
     BOOL planned = SGAutoMixUsesBeatMatching() && SGAutoMixHasTransition(details);
     double start, length;
+    BOOL isClash = NO;
     if (planned) {
         double rawLength = metadataNumber(details, @"audio.fade_out_duration");
         if (!isfinite(rawLength) || rawLength <= 0) rawLength = metadataNumber(details, @"audio.fade_overlap");
@@ -285,7 +513,11 @@ BOOL SGAutoMixMixWindow(double *outStart, double *outEnd, NSString **outNext) {
         }
         if (!isfinite(length) || length <= 0) return NO;
     } else {
-        length = SGAutoMixBlendSeconds();
+        id future = get(state, @"future");
+        id nextTrack = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
+        length = SGAutoMixUsesBeatMatching()
+            ? SGAutoMixAdaptiveBlendSeconds(get(state, @"track"), nextTrack, SGAutoMixBlendSeconds(), NULL, &isClash)
+            : SGAutoMixBlendSeconds();
         if (duration <= length) return NO;
         start = duration - length;
     }
@@ -324,6 +556,19 @@ NSString *SGAutoMixTransitionDetails(void) {
         if ([value isKindOfClass:NSString.class] || [value isKindOfClass:NSNumber.class]) [lines addObject:[NSString stringWithFormat:@"%@: %@", key, value]];
     }
     if (lines.count == before) [lines addObject:@"Spotify has supplied no transition metadata for this song."];
+    NSString *curFeat = SGAutoMixTrackFeatureLine(get(state, @"track"));
+    NSArray *future = get(state, @"future");
+    id nextTrack = [future isKindOfClass:NSArray.class] ? future.firstObject : nil;
+    NSString *nextFeat = SGAutoMixTrackFeatureLine(nextTrack);
+    NSString *pairDiag = SGAutoMixPairDiagnostics(get(state, @"track"), nextTrack);
+    if (curFeat.length || nextFeat.length || pairDiag.length) {
+        [lines addObject:@"\nAcoustic features:"];
+        if (curFeat.length) [lines addObject:[NSString stringWithFormat:@"Current: %@", curFeat]];
+        if (nextFeat.length) [lines addObject:[NSString stringWithFormat:@"Next: %@", nextFeat]];
+        if (pairDiag.length) [lines addObject:pairDiag];
+    }
+    [lines addObject:SGAutoMixEchoOutDSPStatus()];
+    [lines addObject:SGAutoMixTelemetryDetailsBlock()];
     return [lines componentsJoinedByString:@"\n"];
 }
 

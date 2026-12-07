@@ -1,6 +1,47 @@
 #import "Core/SGCore.h"
 #import "AutoMix.h"
+#import "AutoMixEchoOutDSP.h"
+#import "AutoMixPlayerBridge.h"
 #import "Shared/Player/PlayerState.h"
+#import <objc/runtime.h>
+#include <stdlib.h>
+#include <string.h>
+
+static BOOL sg_methodMatches(Method method, const char *retPrefix, NSArray<NSString *> *argPrefixes) {
+    if (!method) return NO;
+    char *retType = method_copyReturnType(method);
+    BOOL retOK = retType && strncmp(retType, retPrefix, strlen(retPrefix)) == 0;
+    free(retType);
+    if (!retOK) return NO;
+    unsigned int totalArgs = method_getNumberOfArguments(method);
+    if (totalArgs != 2 + argPrefixes.count) return NO;
+    for (NSUInteger i = 0; i < argPrefixes.count; i++) {
+        char *argType = method_copyArgumentType(method, (unsigned int)(i + 2));
+        const char *expected = argPrefixes[i].UTF8String;
+        BOOL argOK = argType && strncmp(argType, expected, strlen(expected)) == 0;
+        free(argType);
+        if (!argOK) return NO;
+    }
+    return YES;
+}
+
+BOOL SGAutoMixRuntimeABISupported(void) {
+    Class prefsCls = NSClassFromString(@"_TtC31Preferences_CorePreferencesImpl28SPTPreferencesImplementation");
+    Class espPlayer = NSClassFromString(@"SPTEsperantoPlayer");
+    Class espClient = NSClassFromString(@"ESPContextPlayerClientImpl");
+    Class remoteCfg = NSClassFromString(@"SPTRemoteConfigCoreImpl");
+    if (!prefsCls || !espPlayer || !espClient || !remoteCfg) return NO;
+    if (!sg_methodMatches(class_getInstanceMethod(prefsCls, @selector(audioAutomix)), "B", @[]) &&
+        !sg_methodMatches(class_getInstanceMethod(prefsCls, @selector(audioAutomix)), "c", @[])) return NO;
+    if (!sg_methodMatches(class_getInstanceMethod(prefsCls, @selector(setAudioAutomix:)), "v", @[@"B"]) &&
+        !sg_methodMatches(class_getInstanceMethod(prefsCls, @selector(setAudioAutomix:)), "v", @[@"c"])) return NO;
+    if (!sg_methodMatches(class_getInstanceMethod(prefsCls, @selector(audioCrossfade)), "B", @[]) &&
+        !sg_methodMatches(class_getInstanceMethod(prefsCls, @selector(audioCrossfade)), "c", @[])) return NO;
+    if (!sg_methodMatches(class_getInstanceMethod(prefsCls, @selector(audioCrossfadeTime)), "q", @[]) &&
+        !sg_methodMatches(class_getInstanceMethod(prefsCls, @selector(audioCrossfadeTime)), "i", @[])) return NO;
+    if (!sg_methodMatches(class_getInstanceMethod(espClient, @selector(play:onResponse:)), "@", @[@"@", @"@"])) return NO;
+    return YES;
+}
 
 @interface SGAutoMixWatch : NSObject <SGPlayerStateObserver>
 @end
@@ -11,16 +52,33 @@
 @end
 
 %hook SPTEsperantoPlayer
+- (id)state {
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    return %orig;
+}
 - (void)addPlayerObserver:(id)observer {
     %orig;
     SGAutoMixPlayerAvailable(self);
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+}
+- (id)playContext:(id)context options:(id)options {
+    SGAutoMixPlayerAvailable(self);
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    return %orig(SGAutoMixCopyContext(context), options);
+}
+- (id)playContext:(id)context options:(id)options viewURI:(id)uri {
+    SGAutoMixPlayerAvailable(self);
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    return %orig(SGAutoMixCopyContext(context), options, uri);
 }
 - (id)playContext:(id)context options:(id)options loggingParams:(id)logging origin:(id)origin {
     SGAutoMixPlayerAvailable(self);
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
     return %orig(SGAutoMixCopyContext(context), options, logging, origin);
 }
 - (id)executePlayCommand:(id)context options:(id)options loggingParams:(id)logging origin:(id)origin {
     SGAutoMixPlayerAvailable(self);
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
     return %orig(SGAutoMixCopyContext(context), options, logging, origin);
 }
 - (id)preparePlaybackOfContext:(id)context options:(id)options viewURI:(id)uri playOrigin:(id)origin {
@@ -88,8 +146,10 @@
 %end
 
 %ctor {
-    NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!SGAutoMixSupportedVersion(version)) return;
+    if (!SGAutoMixRuntimeABISupported()) {
+        SGLog(@"automix: runtime ABI check failed, disabled");
+        return;
+    }
     if (SGAutoMixEnabled()) {
         SGFlagForcer force = ^id(NSString *key) {
             return SGAutoMixForcedFlagValue(key);
@@ -97,6 +157,7 @@
         SGRegisterFlagForcer(YES, force, force);
     }
     %init;
+    SGAutoMixEchoOutDSPRegister();
     static SGAutoMixWatch *watch;
     watch = [SGAutoMixWatch new];
     SGAddPlayerStateObserver(watch);
