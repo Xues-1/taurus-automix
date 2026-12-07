@@ -474,7 +474,9 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                        SGOptionRow(@"Show Translate button", @"Pronunciation and translation in the player lyrics", SGRKeyPlayerTranslateButton),
                        SGOptionRow(@"Show volume slider", @"Off by default", SGRKeyPlayerVolume),
                        SGOptionRow(@"Match time slider", @"Align its width and track with song progress", SGRKeyPlayerVolumeMatchSlider),
-                       SGOptionRow(@"Follow the cover", nil, SGRKeyPlayerFollowsCover)],
+                       SGOptionRow(@"Follow the cover", nil, SGRKeyPlayerFollowsCover),
+                       SGChoiceRow(@"Queue style", @"Restart Spotify after switching", SGRKeyPlayerQueueStyle,
+                                   @[@"Spotify", @"Apple Music"], SGRPlayerQueueStyleMusic)],
                        @"The volume slider controls this iPhone, or the speaker while Spotify plays on another device. "
                        @"Follow the cover paints the like, shuffle and repeat in the color of the song playing."),
         SGNotedSection(@"Mini player", SGRNowPlayingBarRows(),

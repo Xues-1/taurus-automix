@@ -3,6 +3,7 @@
 #import "Redesigned/Kit/SGRHeaderInfo.h"
 #import "Shared/AnimatedArtwork/AnimatedArtwork.h"
 #import "Artist.h"
+#import "ArtistLogoBinding.h"
 
 static const CGFloat kDissolve = 0.46, kTopScrim = 140, kTopScrimAlpha = 0.28;
 // A photo view narrower than this is a placeholder glyph, and a picture shorter than this one mid load.
@@ -12,7 +13,7 @@ static const CGFloat kBar = 100, kFade = 150;
 
 static char kInfoKey, kHeroKey, kHeroHeightKey, kContainerHeightKey, kRowWatchedKey;
 static char kTitleKey, kMetaKey, kShuffleKey, kPlayKey, kFollowKey, kArtworkKey, kBarKey, kMoreKey, kMoreButtonKey;
-static char kLogoNameKey;
+static char kLogoBindingKey;
 
 #pragma mark - Spotify's views
 
@@ -30,20 +31,6 @@ static void setFrame(UIView *view, CGRect frame) {
 static NSString *trimmed(NSString *text) {
     NSString *clean = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     return clean.length ? clean : nil;
-}
-
-static void showLogo(SGRHeaderInfo *info, NSString *name) {
-    if (!name.length || !SGEnabled(SGRKeyArtistLogo) ||
-        [objc_getAssociatedObject(info, &kLogoNameKey) isEqualToString:name]) return;
-    objc_setAssociatedObject(info, &kLogoNameKey, name, OBJC_ASSOCIATION_COPY_NONATOMIC);
-    __weak SGRHeaderInfo *weakInfo = info;
-    CGFloat pixels = UIScreen.mainScreen.bounds.size.width * UIScreen.mainScreen.scale;
-    SGMotionArtistLogo(name, pixels, ^(UIImage *logo) {
-        SGRHeaderInfo *shown = weakInfo;
-        if (!shown || ![objc_getAssociatedObject(shown, &kLogoNameKey) isEqualToString:name]) return;
-        [shown showTitleImage:logo];
-        if (logo) SGLog(@"redesign artist: Apple Music's logo for %@", name);
-    });
 }
 
 static NSString *firstText(UIView *root) {
@@ -215,7 +202,10 @@ static void applyHeader(UIView *header) {
     UIView *container = containerOf(header);
     UIView *artwork = SGRFindByIdentifier(header, @"Components.Header.UI.ArtworkImage", &kArtworkKey);
     UIView *page = SGRArtistPageOf(container);
-    if (!container || !artwork || !page) return;
+    if (!container || !artwork || !page) {
+        [(SGRArtistLogoBinding *)objc_getAssociatedObject(header, &kLogoBindingKey) detach];
+        return;
+    }
     // The photo header the redesign lays out: the page's curtain waits for all of it (ArtistField.x put it up).
     SGRRevealHold(page, SGRRevealPage);
 
@@ -245,8 +235,35 @@ static void applyHeader(UIView *header) {
     UIView *title = SGRFindByIdentifier(header, @"Encore.AdaptiveTitle", &kTitleKey);
     UIView *listeners = SGRFindByIdentifier(header, @"Components.Header.UI.Metadata", &kMetaKey);
     NSString *name = firstText(title) ?: firstText(bar), *listening = firstText(listeners);
+    UIView *more = SGRFindByIdentifier(header, @"Components.UI.ContextMenuButton*", &kMoreKey);
     [info showTitle:name creator:nil length:listening about:nil];
-    showLogo(info, name);
+    SGRArtistLogoBinding *binding = objc_getAssociatedObject(header, &kLogoBindingKey);
+    if (![binding ownsInfo:info]) {
+        [binding retire];
+        __weak UIView *weakHeader = header;
+        __weak SGRHeaderInfo *weakInfo = info;
+        BOOL (^current)(NSString *, NSString *) = ^BOOL(NSString *uri, NSString *artist) {
+            UIView *live = weakHeader;
+            UIView *livePage = SGRArtistPageOf(live);
+            if (!livePage || !live.window || live.window != weakInfo.window || containerOf(live) != weakInfo.superview) return NO;
+            UIView *button = SGRFindByIdentifier(live, @"Components.UI.ContextMenuButton*", &kMoreKey);
+            NSString *text = firstText(SGRFindByIdentifier(live, @"Encore.AdaptiveTitle", &kTitleKey)) ?: firstText(keepBar(live));
+            return [artist isEqual:text] && [uri isEqual:SGRArtistURI(livePage, button.accessibilityIdentifier)];
+        };
+        binding = [[SGRArtistLogoBinding alloc] initWithInfo:info current:current choose:^(NSString *uri, NSString *artist, SGArtistLogoEdit *edit, BOOL (^opener)(void)) {
+            SGRChooseArtistLogo(weakInfo, edit, artist, SGRArtistFieldColor(weakInfo), opener);
+        }];
+        __weak SGRArtistLogoBinding *weakBinding = binding;
+        __weak UIView *ownedContainer = container;
+        info.titleOwnerMoved = ^{
+            if (weakInfo.superview != ownedContainer) [weakBinding retire];
+            else [weakBinding detach];
+            [weakHeader setNeedsLayout];
+        };
+        info.titleGeometryChanged = ^{ [weakHeader setNeedsLayout]; };
+        objc_setAssociatedObject(header, &kLogoBindingKey, binding, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [binding bindURI:header.window ? SGRArtistURI(page, more.accessibilityIdentifier) : nil name:name];
 
     __weak UIView *concertsHeader = header;
     SGRArtistConcerts(info, page, name, ^{
@@ -260,7 +277,6 @@ static void applyHeader(UIView *header) {
     // The listeners are waited for with the name and Play: arriving late they pushed the name up by a line.
     if (name && play && listening) SGRRevealMark(page, SGRRevealHeader);
 
-    UIView *more = SGRFindByIdentifier(header, @"Components.UI.ContextMenuButton*", &kMoreKey);
     SGRMirrorButton *pinnedMore = SGRPinnedMore(page, &kMoreButtonKey, more);
     pinnedMore.layer.zPosition = 10001;
 

@@ -59,6 +59,13 @@ BOOL SGRPlayerLyricsOpen(void);
 // Shows them, or puts the cover back; does nothing when there are none to show.
 void SGRPlayerToggleLyrics(void);
 void SGRPlayerLyricsChanged(void);
+
+// Queue style in the redesigned player: Spotify's own sheet, or Apple Music's embedded queue page with the 4-toggle strip.
+#define SGRKeyPlayerQueueStyle @"spotifyglass.redesign.player.queueStyle"
+typedef NS_ENUM(NSInteger, SGRPlayerQueueStyleKind) { SGRPlayerQueueStyleSpotify, SGRPlayerQueueStyleMusic };
+SGRPlayerQueueStyleKind SGRPlayerQueueStyle(void);
+void SGRPlayerToggleQueuePage(void);
+BOOL SGRPlayerQueueShown(void);
 #define SGRKeyLyricsAutoHide @"spotifyglass.redesign.lyrics.autoHide"
 #define SGRKeyLyricsLandscapeAutoHide @"spotifyglass.redesign.lyrics.landscapeAutoHide"
 #define SGRKeyPlayerAllowAutoLock @"spotifyglass.redesign.player.allowAutoLock"

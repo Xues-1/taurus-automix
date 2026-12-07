@@ -6,3 +6,7 @@
 #import "SGBackdrop.h"
 #import "SGUIMode.h"
 #import "SGFlagForce.h"
+
+#ifndef SGL
+#define SGL(key, fallback) (fallback)
+#endif

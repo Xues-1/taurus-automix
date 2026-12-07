@@ -7,6 +7,7 @@ UIViewController *SGRArtistSettingsPage(void);
 
 // The artist page `view` is on, or nil: the TemplateView with the identifier creator-page.
 UIView *SGRArtistPageOf(UIView *view);
+NSString *SGRArtistURI(UIView *page, NSString *moreIdentifier);
 
 UIColor *SGRArtistFieldColor(UIView *view);
 // The artist's photo, for the page's field to take its colour from. The same image again is a no-op.

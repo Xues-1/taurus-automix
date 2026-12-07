@@ -1,4 +1,5 @@
 #import "SGPageStyle.h"
+#import <CoreText/SFNTLayoutTypes.h>
 #import "Core/SGCore.h"
 
 static UIFont *sg_titleFont, *sg_subtitleFont;
@@ -218,4 +219,87 @@ void SGOpenURL(NSString *url) {
 
 void SGPresentDark(UIViewController *vc) {
     if (vc) vc.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+}
+
+UIFont *SGCategoryCappedFont(UIFontTextStyle style, UIFontWeight weight, UIContentSizeCategory largest) {
+    UIContentSizeCategory current = UIApplication.sharedApplication.preferredContentSizeCategory;
+    if (largest && UIContentSizeCategoryCompareToCategory(current, largest) == NSOrderedDescending) current = largest;
+    UITraitCollection *traits = [UITraitCollection traitCollectionWithPreferredContentSizeCategory:current];
+    CGFloat size = [UIFont preferredFontForTextStyle:style compatibleWithTraitCollection:traits].pointSize;
+    return [UIFont systemFontOfSize:size weight:weight];
+}
+
+UIFont *SGMonospacedDigitsFont(UIFont *font) {
+    if (!font) return nil;
+    NSArray *features = @[@{UIFontFeatureTypeIdentifierKey: @(kNumberSpacingType), UIFontFeatureSelectorIdentifierKey: @(kMonospacedNumbersSelector)}];
+    UIFontDescriptor *descriptor = [font.fontDescriptor fontDescriptorByAddingAttributes:@{UIFontDescriptorFeatureSettingsAttribute: features}];
+    return [UIFont fontWithDescriptor:descriptor size:font.pointSize];
+}
+
+void SGPositionPinnedPreview(UITableView *table, UIView *header, CGFloat height) {
+    UIEdgeInsets insets = table.contentInset;
+    if (insets.top != height) {
+        BOOL top = table.contentOffset.y <= 0.5 - table.adjustedContentInset.top;
+        insets.top = height;
+        table.contentInset = insets;
+        table.verticalScrollIndicatorInsets = insets;
+        if (top) table.contentOffset = CGPointMake(table.contentOffset.x, -table.adjustedContentInset.top);
+    }
+    header.frame = CGRectMake(0, table.contentOffset.y + table.adjustedContentInset.top - height, table.bounds.size.width, height);
+    [table bringSubviewToFront:header];
+}
+
+void SGPresentInformation(UIViewController *presenter, NSString *title, NSString *message) {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    SGPresentDark(alert);
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"common.ok", @"OK") style:UIAlertActionStyleCancel handler:nil]];
+    [presenter presentViewController:alert animated:YES completion:nil];
+}
+
+@interface SGPopoverStyle : NSObject <UIPopoverPresentationControllerDelegate>
+@end
+
+@implementation SGPopoverStyle
+- (UIModalPresentationStyle)adaptivePresentationStyleForPresentationController:(UIPresentationController *)controller
+                                                               traitCollection:(UITraitCollection *)traits {
+    return UIModalPresentationNone;
+}
+@end
+
+void SGPresentPopover(UIViewController *panel, UIView *from) {
+    if (!from.window) return;
+    static SGPopoverStyle *style;
+    if (!style) style = [SGPopoverStyle new];
+    panel.modalPresentationStyle = UIModalPresentationPopover;
+    UIPopoverPresentationController *popover = panel.popoverPresentationController;
+    popover.sourceView = from;
+    popover.sourceRect = from.bounds;
+    popover.permittedArrowDirections = UIPopoverArrowDirectionUp | UIPopoverArrowDirectionDown;
+    popover.delegate = style;
+    SGPresentDark(panel);
+    __block int tries = 0;
+    __block void (^present)(void);
+    present = ^{
+        UIViewController *top = SGTopController();
+        if (!from.window || from.window != top.viewIfLoaded.window) {
+            present = nil;
+            return;
+        }
+        if ((top.isBeingDismissed || top.isBeingPresented || top.transitionCoordinator) && ++tries < 20) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), present);
+            return;
+        }
+        present = nil;
+        [top presentViewController:panel animated:YES completion:nil];
+    };
+    dispatch_async(dispatch_get_main_queue(), present);
+}
+
+void SGOfferRestart(NSString *message) {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"settings.redesign.restart.alert.title", @"Restart Spotify")
+        message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"common.later", @"Later") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"settings.redesign.action.restart_now", @"Restart now") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGRestartSpotify(); }]];
+    SGPresentDark(alert);
+    [SGTopController() presentViewController:alert animated:YES completion:nil];
 }

@@ -22,6 +22,7 @@
 #import "Shared/Haptics/Haptics.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Player.h"
+#import "PlayerMix.h"
 
 static const CGFloat kSkipGlyphSize = 32, kPlayGlyphSize = 44;
 // A spinner that is still up this long after a state change is buffering, not a track starting.
@@ -393,6 +394,10 @@ static const CGFloat kSeekTrackRest = 7, kSeekTrackHeld = 18;
 %hook _TtCO17NowPlaying_ECMKit11ProgressBar6Slider
 - (BOOL)isTracking {
     return ((UISlider *)self == sg_seekSlider && seekHeld()) || %orig;
+}
+- (void)layoutSubviews {
+    %orig;
+    SGRPlayerMixSliderLaidOut((UISlider *)self, NO);
 }
 - (CGRect)trackRectForBounds:(CGRect)bounds {
     CGRect track = %orig;

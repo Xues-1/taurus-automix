@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import "Shared/Player/PlayerState.h"
+#import "Shared/AnimatedArtwork/SGArtistLogos.h"
 
 extern const CGFloat SGRHeaderInfoBottom;     // 14, under the content
 extern const CGFloat SGRHeaderInfoTitleRise;  // 56, of the content over the picture
@@ -9,6 +10,10 @@ extern const CGFloat SGRHeaderInfoTitleRise;  // 56, of the content over the pic
 - (BOOL)showTitle:(NSString *)title creator:(NSString *)creator length:(NSString *)length about:(NSString *)about;
 // A title image such as an artist's logo; nil restores the spoken title.
 - (void)showTitleImage:(UIImage *)image;
+- (void)showTitleImage:(UIImage *)image trimRect:(CGRect)rect adjustments:(SGArtistLogoAdjustments)a;
+@property (nonatomic, copy) dispatch_block_t chooseLogo;
+@property (nonatomic, copy) dispatch_block_t titleGeometryChanged;
+@property (nonatomic, copy) dispatch_block_t titleOwnerMoved;
 // A card under the row (the artist page's upcoming concerts), or nil to take it away. It sizes itself with
 // sizeThatFits:. The page's picture is laid out without it, so it rises over the picture rather than shortening it.
 - (void)showCard:(UIView *)card;

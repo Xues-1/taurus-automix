@@ -338,14 +338,13 @@ void SGAutoMixPlayerStateChanged(id state) {
             sg_armedPairKey = nil;
             SGAutoMixTelemetryRecordTransition(wasServer, wasEcho);
 
-            NSString *title = get(track, @"trackTitle");
-            if (![title isKindOfClass:NSString.class]) title = nil;
             NSString *engine = sg_lastEngine ?: @"Tier 3A (Fade)";
+            NSString *shortEngine = [engine containsString:@"Tier 1"] ? @"Tier 1 Plan" :
+                ([engine containsString:@"3B"] ? @"Tier 3B Echo" : @"Tier 3A Fade");
             NSDateFormatter *clock = [NSDateFormatter new];
             clock.dateFormat = @"HH:mm";
-            sg_lastTransition = [NSString stringWithFormat:@"%@ · %@ · %@",
-                [clock stringFromDate:NSDate.date], engine,
-                title.length ? title : @"Song"];
+            sg_lastTransition = [NSString stringWithFormat:@"%@ · %@",
+                [clock stringFromDate:NSDate.date], shortEngine];
             [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixStatusDidChangeNotification object:nil];
         }
         sg_lastTrackURI = [uri copy];

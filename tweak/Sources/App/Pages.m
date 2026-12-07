@@ -166,6 +166,7 @@ UIViewController *SGPlayerSettingsPage(void) {
     [sections addObject:SGNotedSection(@"Lossless", @[
         SGOptionRow(@"Lossless files", @"Play matching FLAC or ALAC files instead of Spotify's stream", SGKeyLossless),
     ], @"Put matching files in Files › Spotify › Lossless. Applies after you restart Spotify.")];
+    [sections addObject:SGDJSettingsSection()];
     if (!native) return SGRPlayerSettingsPage(sections);
     if (native) [sections addObjectsFromArray:SGNativePlayerScreenSections()];
     return [[SGModPage alloc] initWithTitle:@"Player" intro:SGRestartNote sections:sections footer:nil];

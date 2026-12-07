@@ -36,6 +36,9 @@ static BOOL setText(UILabel *label, NSString *text) {
     UILabel *_title, *_creator, *_length, *_about;
     UIImageView *_logo;
     UIImage *_titleImage;
+    CGRect _logoInk;
+    SGArtistLogoAdjustments _logoAdjustments;
+    UIView *_titleTarget;
     UIView *_card;
     SGRMirrorButton *_shuffle, *_trailing;
     SGRPlayCapsule *_play;
@@ -95,7 +98,14 @@ static BOOL setText(UILabel *label, NSString *text) {
 }
 
 - (void)showTitleImage:(UIImage *)image {
-    if (_titleImage == image) return;
+    [self showTitleImage:image trimRect:CGRectMake(0, 0, 1, 1) adjustments:(SGArtistLogoAdjustments){NO, 1, 0, SGArtistLogoTintOriginal}];
+}
+
+- (void)showTitleImage:(UIImage *)image trimRect:(CGRect)rect adjustments:(SGArtistLogoAdjustments)a {
+    if (_titleImage == image && (!image || (CGRectEqualToRect(rect, _logoInk) && a.trim == _logoAdjustments.trim &&
+        a.scale == _logoAdjustments.scale && a.offsetY == _logoAdjustments.offsetY && a.tint == _logoAdjustments.tint))) return;
+    _logoInk = CGRectIsEmpty(rect) ? CGRectMake(0, 0, 1, 1) : rect;
+    _logoAdjustments = a;
     if (!_logo) {
         _logo = [UIImageView new];
         _logo.contentMode = UIViewContentModeScaleAspectFit;
@@ -108,10 +118,21 @@ static BOOL setText(UILabel *label, NSString *text) {
     _title.accessibilityElementsHidden = image != nil;
     if (image) {
         if (!_logo.image) [UIView performWithoutAnimation:^{ self->_logo.frame = self->_title.frame; }];
-        _logo.image = image;
+        UIImage *shown = image;
+        UIColor *tint = nil;
+        if (a.tint == SGArtistLogoTintWhite) {
+            shown = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+            tint = UIColor.whiteColor;
+        } else if (a.tint == SGArtistLogoTintBlack) {
+            shown = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+            tint = UIColor.blackColor;
+        }
+        _logo.tintColor = tint;
+        _logo.image = shown;
         _logo.hidden = NO;
     }
     [self setNeedsLayout];
+    if (_titleGeometryChanged) _titleGeometryChanged();
     void (^fade)(void) = ^{
         self->_logo.alpha = image ? 1 : 0;
         self->_title.alpha = image ? 0 : 1;
@@ -128,6 +149,33 @@ static BOOL setText(UILabel *label, NSString *text) {
     }
     SGRAnimate(SGRMotionFade, fade, faded);
     SGRAnimateLayout(self, ^{ [self layoutIfNeeded]; }, nil);
+}
+
+- (void)setChooseLogo:(dispatch_block_t)chooseLogo {
+    _chooseLogo = [chooseLogo copy];
+    if (!_titleTarget && chooseLogo) {
+        _titleTarget = [UIView new];
+        _titleTarget.isAccessibilityElement = NO;
+        UILongPressGestureRecognizer *hold = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(sgr_logoHold:)];
+        [self addSubview:_titleTarget];
+        [_titleTarget addGestureRecognizer:hold];
+    }
+    _titleTarget.hidden = chooseLogo == nil;
+    [self setNeedsLayout];
+}
+
+- (void)sgr_logoHold:(UILongPressGestureRecognizer *)hold {
+    if (hold.state == UIGestureRecognizerStateBegan && _chooseLogo) _chooseLogo();
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (_titleOwnerMoved) _titleOwnerMoved();
+}
+
+- (void)didMoveToSuperview {
+    [super didMoveToSuperview];
+    if (_titleOwnerMoved) _titleOwnerMoved();
 }
 
 - (CGFloat)sgr_gapAfter:(UILabel *)label {
@@ -311,8 +359,16 @@ static BOOL setText(UILabel *label, NSString *text) {
         CGFloat height = ceil(size.height);
         label.frame = CGRectMake(kSide, y, text, height);
         if (label == _title && _titleImage) {
-            _logo.frame = CGRectMake(round((width - size.width) / 2), y, size.width, height);
+            CGFloat s = _logoAdjustments.scale > 0 ? _logoAdjustments.scale : 1;
+            CGFloat w = size.width * s, h = height * s;
+            CGFloat dy = _logoAdjustments.offsetY * height;
+            _logo.frame = CGRectMake(round((width - w) / 2), y + dy, w, h);
             _logo.accessibilityLabel = _title.text;
+        }
+        if (label == _title && _titleTarget && _chooseLogo) {
+            CGRect visible = _titleImage ? _logo.frame : label.frame;
+            _titleTarget.frame = CGRectInset(visible, MIN(0, (visible.size.width - 44) / 2), MIN(0, (visible.size.height - 44) / 2));
+            [self bringSubviewToFront:_titleTarget];
         }
         y += height;
         previous = label;

@@ -46,8 +46,8 @@ static const CGFloat kVolumeMargin = 24;
 // And the controls go up this much over it, so the gaps above and below the volume row match.
 static const CGFloat kVolumeLift = 10;
 
-static char kConnectKey, kShareKey, kTrimmerKey, kSharedByKey, kQueueKey, kLyricsGlyphKey, kReachKey;
-static __weak SGRGlyphButton *sg_lyricsGlyph;
+static char kConnectKey, kShareKey, kTrimmerKey, kSharedByKey, kQueueKey, kQueueGlyphKey, kLyricsGlyphKey, kReachKey;
+static __weak SGRGlyphButton *sg_lyricsGlyph, *sg_queueGlyph;
 static __weak UIView *sg_footerHost;
 static BOOL sg_playerIsVisible;
 
@@ -138,6 +138,14 @@ void SGRPlayerLyricsChanged(void) {
     // While the player opens or closes the glyph and the lyrics come and go together, so nothing animates.
     BOOL animated = glyph.window && !SGRPlayerIsTransitioning();
     [glyph.glyph setSymbol:open ? kLyricsSymbolOpen : kLyricsSymbol animated:animated];
+    glyph.enabled = enabled;
+    glyph.glyph.tintColor = open ? SGRPrimary() : SGRSecondary();
+    SGRGlyphButton *queueGlyph = sg_queueGlyph;
+    if (queueGlyph) {
+        BOOL qOpen = SGRPlayerQueueShown();
+        queueGlyph.glyph.tintColor = qOpen ? SGRPrimary() : SGRSecondary();
+        queueGlyph.accessibilityTraits = UIAccessibilityTraitButton | (qOpen ? UIAccessibilityTraitSelected : 0);
+    }
     void (^mark)(void) = ^{
         glyph.enabled = enabled;
         glyph.glyph.tintColor = open ? SGRPrimary() : SGRSecondary();
@@ -336,7 +344,23 @@ static void lowerRow(UIView *row) {
     CGFloat connectFrom = glyph ? moveTo(arrangedAround(connect, host), glyph, CGPointMake(CGRectGetMidX(glyph.bounds), CGRectGetMidY(glyph.bounds)), host, round(width * kMiddle)) : -1;
 
     UIView *queue = SGRFindByIdentifier(host, @"QueueButtonNowPlaying", &kQueueKey);
-    CGFloat queueFrom = moveTo(arrangedAround(queue, host), queue, CGPointMake(CGRectGetMidX(queue.bounds), CGRectGetMidY(queue.bounds)), host, round(width * (rtl ? kLeading : kTrailing)));
+    CGFloat queueX = round(width * (rtl ? kLeading : kTrailing));
+    CGFloat queueFrom = moveTo(arrangedAround(queue, host), queue, CGPointMake(CGRectGetMidX(queue.bounds), CGRectGetMidY(queue.bounds)), host, queueX);
+    if (SGRPlayerQueueStyle() == SGRPlayerQueueStyleMusic) {
+        if (queue) SGRPlayerVanish(queue);
+        SGRGlyphButton *queueGlyph = objc_getAssociatedObject(host, &kQueueGlyphKey);
+        if (!queueGlyph) {
+            queueGlyph = [SGRGlyphButton buttonWithSymbol:@"list.bullet" pointSize:kLyricsGlyphSize title:@"Queue"];
+            queueGlyph.accessibilityIdentifier = @"retrine.player.queue";
+            queueGlyph.onTap = ^{ SGRPlayerToggleQueuePage(); };
+            objc_setAssociatedObject(host, &kQueueGlyphKey, queueGlyph, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (queueGlyph.superview != host) [host addSubview:queueGlyph];
+        queueGlyph.bounds = CGRectMake(0, 0, 44, 44);
+        queueGlyph.center = CGPointMake(queueX, middleY);
+        sg_queueGlyph = queueGlyph;
+        SGRPlayerLyricsChanged();
+    }
 
     lowerRow(host);
     coverConnect(arrangedAround(connect, host), glyph);

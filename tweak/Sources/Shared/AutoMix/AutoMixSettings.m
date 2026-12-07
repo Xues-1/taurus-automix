@@ -2,6 +2,7 @@
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
 #import "AutoMix.h"
+#import "AutoMixPreview.h"
 
 static SGModRow *contextRow(NSString *title, NSString *key) {
     SGModRow *row = SGSwitchRow(title, nil, key);
@@ -100,10 +101,21 @@ UIViewController *SGAutoMixSettingsPage(void) {
         [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
         [top presentViewController:alert animated:YES completion:nil];
     });
+    SGModRow *showProgress = SGOptionRow(@"Transition band on progress bar", @"Highlight upcoming fade windows on the scrubber", SGKeyAutoMixShowProgress);
+    showProgress.storeSwitch = ^(BOOL on) {
+        SGSetEnabled(SGKeyAutoMixShowProgress, on);
+        [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixPlayerOptionsDidChangeNotification object:nil];
+    };
+    SGModRow *showQueue = SGOptionRow(@"Transition kind in queue", @"Show the blend type on the next song row", SGKeyAutoMixShowQueue);
+    showQueue.storeSwitch = ^(BOOL on) {
+        SGSetEnabled(SGKeyAutoMixShowQueue, on);
+        [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixPlayerOptionsDidChangeNotification object:nil];
+    };
     return [[SGModPage alloc] initWithTitle:@"AutoMix"
         intro:@"Restart Spotify after enabling AutoMix, then start playback from a playlist or album. Start playback again after changing the context options."
         sections:@[
             SGSection(nil, @[enabled, style, length, smartShuffle, preserveQueue, echoOut]),
+            SGSection(@"In the player", @[showProgress, showQueue]),
             SGNotedSection(@"Apply to", @[
                 contextRow(@"Playlists", SGKeyAutoMixPlaylists), contextRow(@"Albums", SGKeyAutoMixAlbums),
                 contextRow(@"Liked Songs", SGKeyAutoMixLikedSongs), contextRow(@"Artists and radio", SGKeyAutoMixRadio),

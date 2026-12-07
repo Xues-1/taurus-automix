@@ -41,3 +41,9 @@ extern NSString *const SGDiscordURL;
 UIViewController *SGTopController(void);
 
 void SGPresentDark(UIViewController *vc);
+UIFont *SGCategoryCappedFont(UIFontTextStyle style, UIFontWeight weight, UIContentSizeCategory largest);
+UIFont *SGMonospacedDigitsFont(UIFont *font);
+void SGPositionPinnedPreview(UITableView *table, UIView *header, CGFloat height);
+void SGPresentInformation(UIViewController *presenter, NSString *title, NSString *message);
+void SGPresentPopover(UIViewController *panel, UIView *from);
+void SGOfferRestart(NSString *message);

@@ -57,7 +57,10 @@ static const CGFloat kLivingHeight = 200;
 static const NSTimeInterval kRest = 4;
 
 static char kOverlayKey, kPlateKey, kTitleKey, kArtistKey, kStackKey;
+#import "PlayerQueue.h"
 static BOOL sg_open;
+static BOOL sg_queuePage;
+static __weak UIViewController *sg_queueVC;
 static BOOL sg_moving;                      // the transition is in flight, so no layout pass may re-place it
 static __weak UIView *sg_host;              // SPTNowPlayingView
 static __weak UIViewController *sg_info, *sg_duration, *sg_floating;
@@ -110,7 +113,10 @@ static void restartRest(void);
 }
 
 - (void)sgr_thumbTapped {
-    if (SGRPlayerLyricsOpen() && !sg_moving) SGRPlayerToggleLyrics();
+    if (sg_open && !sg_moving) {
+        if (sg_queuePage) SGRPlayerToggleQueuePage();
+        else SGRPlayerToggleLyrics();
+    }
 }
 
 - (UIView *)thumb { return _thumb; }
@@ -127,7 +133,7 @@ static void restartRest(void);
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *hit = [super hitTest:point withEvent:event];
     if (hit != self) return hit;
-    UIView *row = SGRPlayerLyricsOpen() ? sg_info.viewIfLoaded : nil;
+    UIView *row = sg_open ? sg_info.viewIfLoaded : nil;
     UIView *inRow = row ? [row hitTest:[row convertPoint:point fromView:self] withEvent:event] : nil;
     return inRow == row ? nil : inRow;
 }
@@ -275,7 +281,11 @@ BOOL SGRPlayerLyricsAvailable(void) {
 }
 
 BOOL SGRPlayerLyricsOpen(void) {
-    return sg_open;
+    return sg_open && !sg_queuePage;
+}
+
+BOOL SGRPlayerQueueShown(void) {
+    return sg_open && sg_queuePage;
 }
 
 // The lines stop where the controls start. The stage only reaches past them where they are away, faded with
@@ -331,6 +341,29 @@ static void place(SGRPlayerLyricsOverlay *overlay, UIView *host, SGRLyricsLayout
     overlay.stage.center = CGPointMake(CGRectGetMidX(stage), CGRectGetMidY(stage));
     overlay.lyrics.frame = overlay.stage.bounds;
     overlay.lyrics.extrasEnabled = SGEnabled(SGRKeyPlayerTranslateButton);
+    if (sg_queuePage) {
+        UIViewController *q = sg_queueVC ?: SGRPlayerQueuePage();
+        sg_queueVC = q;
+        if (q) {
+            if (!q.parentViewController && sg_player) [sg_player addChildViewController:q];
+            if (q.view.superview != overlay.stage) {
+                [overlay.stage addSubview:q.view];
+                if (q.parentViewController == sg_player) [q didMoveToParentViewController:sg_player];
+            }
+            q.view.frame = overlay.stage.bounds;
+            q.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            q.view.hidden = NO;
+            SGRPlayerQueuePageConfigure(q, 0, nil);
+        }
+        overlay.lyrics.hidden = YES;
+        SGRPlayerQueueVisibilityChanged(q);
+    } else {
+        overlay.lyrics.hidden = NO;
+        if (sg_queueVC) {
+            sg_queueVC.view.hidden = YES;
+            SGRPlayerQueueVisibilityChanged(sg_queueVC);
+        }
+    }
     syncSingControl(overlay);
     clipStageAboveControls(overlay);
 }
@@ -695,6 +728,11 @@ static void setOpen(BOOL open, BOOL animated) {
     void (^settled)(BOOL) = ^(BOOL finished) {
         sg_moving = NO;
         if (sg_open) return;   // opened again while it was going away
+        sg_queuePage = NO;
+        if (sg_queueVC) {
+            sg_queueVC.view.hidden = YES;
+            SGRPlayerQueueVisibilityChanged(sg_queueVC);
+        }
         SGRSingControlRemoveForPage(overlay.stage);
         SGRPlayerCoverList().alpha = 1;
         [overlay removeFromSuperview];
@@ -719,12 +757,11 @@ static void setOpen(BOOL open, BOOL animated) {
                             options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState
                          animations:show completion:nil];
     }
-    if (open) restartRest();
+    if (open && !sg_queuePage) restartRest();
     else {
         [sg_rest invalidate];
         sg_rest = nil;
-        // The landscape screen shows these lines, so it goes with them (a track without lyrics came on).
-        SGRPlayerShowLandscape(NO);
+        if (!open) SGRPlayerShowLandscape(NO);
     }
     SGLog(@"redesign player: lyrics %@, thumbnail %.0fx%.0f at %.0f,%.0f, title row up %.0f and right %.0f, lines %.0fx%.0f",
           open ? @"up" : @"away", l.thumb.size.width, l.thumb.size.height, l.thumb.origin.x, l.thumb.origin.y,
@@ -732,8 +769,39 @@ static void setOpen(BOOL open, BOOL animated) {
 }
 
 void SGRPlayerToggleLyrics(void) {
+    if (sg_open && sg_queuePage) {
+        if (!SGRPlayerLyricsAvailable()) return;
+        sg_queuePage = NO;
+        UIView *host = sg_host;
+        if (host) place(overlayIn(host), host, layoutIn(host));
+        SGRPlayerLyricsChanged();
+        restartRest();
+        return;
+    }
     if (!sg_open && !SGRPlayerLyricsAvailable()) return;
+    sg_queuePage = NO;
     setOpen(!sg_open, YES);
+}
+
+void SGRPlayerToggleQueuePage(void) {
+    if (sg_open && sg_queuePage) {
+        setOpen(NO, YES);
+        return;
+    }
+    if (sg_open) {
+        sg_queuePage = YES;
+        setAlone(NO, YES);
+        [sg_rest invalidate];
+        sg_rest = nil;
+        UIView *host = sg_host;
+        if (host) place(overlayIn(host), host, layoutIn(host));
+        SGRPlayerLyricsChanged();
+        return;
+    }
+    sg_queuePage = YES;
+    setOpen(YES, YES);
+    if (!sg_open) sg_queuePage = NO;
+    SGRPlayerLyricsChanged();
 }
 
 static void refreshPlayerInfoLabels(void) {

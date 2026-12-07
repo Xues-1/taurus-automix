@@ -145,6 +145,37 @@ static id currentProvider(void) {
 
 static char kWatchKey;
 
+static NSString *canonicalArtist(NSString *identifier) {
+    if (identifier.length != 22) return nil;
+    for (NSUInteger i = 0; i < identifier.length; i++) {
+        unichar c = [identifier characterAtIndex:i];
+        if (!(('0' <= c && c <= '9') || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z'))) return nil;
+    }
+    return [@"spotify:artist:" stringByAppendingString:identifier];
+}
+
+NSString *SGRArtistURI(UIView *page, NSString *moreIdentifier) {
+    NSString *controller = nil;
+    for (UIResponder *responder = page; responder; responder = responder.nextResponder) {
+        if (![responder isKindOfClass:UIViewController.class] || ![responder respondsToSelector:@selector(spt_pageURI)]) continue;
+        id uri = [(id)responder performSelector:@selector(spt_pageURI)];
+        if (!uri) continue;
+        NSString *value = [uri isKindOfClass:NSURL.class] ? [uri absoluteString] : nil;
+        if (![value hasPrefix:@"spotify:artist:"]) {
+            if ([value.stringByRemovingPercentEncoding.lowercaseString hasPrefix:@"spotify:artist:"]) return nil;
+            continue;
+        }
+        controller = canonicalArtist([value substringFromIndex:@"spotify:artist:".length]);
+        if (!controller) return nil;
+        break;
+    }
+    NSString *prefix = @"Components.UI.ContextMenuButton-";
+    if (!moreIdentifier || [moreIdentifier isEqual:@"Components.UI.ContextMenuButton"]) return controller;
+    if (![moreIdentifier hasPrefix:prefix]) return nil;
+    NSString *button = canonicalArtist([moreIdentifier substringFromIndex:prefix.length]);
+    return controller && ![controller isEqual:button] ? nil : button;
+}
+
 static NSURL *artistURI(UIView *page, NSString *moreIdentifier) {
     for (UIResponder *responder = page; responder; responder = responder.nextResponder) {
         if (![responder isKindOfClass:UIViewController.class] || ![responder respondsToSelector:@selector(spt_pageURI)]) continue;
