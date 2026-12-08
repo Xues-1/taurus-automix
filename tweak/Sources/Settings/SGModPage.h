@@ -74,3 +74,4 @@ SGModSection *SGSection(NSString *title, NSArray<SGModRow *> *rows);
 SGModSection *SGNotedSection(NSString *title, NSArray<SGModRow *> *rows, NSString *footer);
 // Gives a row its leading symbol, drawn on a tile unless the row has a colour of its own.
 SGModRow *SGWithSymbol(SGModRow *row, NSString *symbol);
+UIColor *SGColorRGB(NSInteger rgb);

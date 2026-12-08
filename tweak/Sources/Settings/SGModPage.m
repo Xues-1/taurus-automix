@@ -83,6 +83,15 @@ SGModRow *SGPageRow(NSString *title, UIViewController *(^page)(void)) {
     return row;
 }
 
+UIColor *SGColorRGB(NSInteger rgb) {
+    CGColorRef cg = CGColorCreateSRGB(((rgb >> 16) & 0xFF) / 255.0,
+                                      ((rgb >> 8) & 0xFF) / 255.0,
+                                      (rgb & 0xFF) / 255.0, 1);
+    UIColor *color = [UIColor colorWithCGColor:cg];
+    CGColorRelease(cg);
+    return color;
+}
+
 @interface SGChoicePage : SGPage
 - (instancetype)initWithTitle:(NSString *)title key:(NSString *)key choices:(NSArray<NSString *> *)choices notes:(NSArray<NSString *> *)notes
                        footer:(NSString *)footer fallback:(NSInteger)fallback chosen:(void (^)(NSInteger index))chosen;
