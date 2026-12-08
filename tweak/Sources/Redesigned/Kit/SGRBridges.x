@@ -3,14 +3,29 @@
 // Shared/Navigation/Links.h). SGRBridges.h names the hook and why it is the one.
 #import "Core/SGCore.h"
 #import "Shared/LocalFiles/LocalFiles.h"
+#if __has_include("Shared/AnimatedArtwork/SGAlbumCovers.h")
 #import "Shared/AnimatedArtwork/SGAlbumCovers.h"
+#define SGR_HAS_ALBUM_COVERS 1
+#else
+#define SGR_HAS_ALBUM_COVERS 0
+static inline NSURL *SGAlbumCoverStillURL(NSString *album) { return nil; }
+static inline NSString *SGAlbumCoverStillToken(NSString *album) { return nil; }
+static inline void SGAlbumCoverBindHost(UIImageView *host, NSString *track, NSString *album) {}
+static inline NSArray<NSString *> *SGAlbumCoverMetadataKeys(NSDictionary *metadata) { return @[]; }
+static inline NSString *SGAlbumCoverDigest(UIImage *image) { return nil; }
+#endif
 #import "Shared/Player/PlayerEvents.h"
 #import "SGRBridges.h"
 #import "SGRField.h"
 #include <stdatomic.h>
 #import "SGRedesign.h"
 #import "SGRRestyle.h"
+#if __has_include("SGRAnimatedCovers.h")
 #import "SGRAnimatedCovers.h"
+#define SGR_HAS_ANIMATED_COVERS 1
+#else
+#define SGR_HAS_ANIMATED_COVERS 0
+#endif
 
 #pragma mark - now playing artwork
 
@@ -222,7 +237,9 @@ static void followPlayer(BOOL force) {
     NSString *uri = SGURIString(track.URI);
     if (displayed.revision && ![displayed.revision isEqual:SGAlbumCoverStillToken(displayed.album)]) display(nil);
     if (!uri) {
+#if SGR_HAS_ANIMATED_COVERS
         [SGRExtraCovers() barImage:nil track:nil album:nil keys:nil];
+#endif
         if (wanted) cancelFetch();
         wanted = nil;
         SGAlbumCoverBindHost(sg_barCover, nil, nil);
@@ -233,7 +250,9 @@ static void followPlayer(BOOL force) {
     NSURL *url = nil;
     NSString *key = pictureOf(track, &url) ?: [@"track:" stringByAppendingString:uri];
     NSSet *keys = [NSSet setWithArray:SGAlbumCoverMetadataKeys(track.metadata)];
+#if SGR_HAS_ANIMATED_COVERS
     [SGRExtraCovers() barImage:sg_barCover track:uri album:album keys:keys];
+#endif
     if (!force && [wanted.track isEqual:uri] && (wanted.album == album || [wanted.album isEqual:album]) &&
         [wanted.source isEqual:key] && [wanted.metadataKeys isEqual:keys]) {
         if (artworkIsActive()) publishLocalCover();
@@ -369,11 +388,13 @@ void SGRObservePlayerTransition(id owner, void (^changed)(id owner)) {
     sg_follower = [SGRArtworkFollower new];
     SGAddPlayerStateObserver(sg_follower);
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+#if SGR_HAS_ALBUM_COVERS
     [center addObserverForName:SGAlbumCoverChanged object:nil queue:nil usingBlock:^(NSNotification *note) {
         if ([note.userInfo[SGAlbumCoverChangeKindKey] isEqual:SGAlbumCoverChangeKeys]) return;
         if (NSThread.isMainThread) followPlayer(NO);
         else dispatch_async(dispatch_get_main_queue(), ^{ followPlayer(NO); });
     }];
+#endif
     [center addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         sg_resignedActive = YES;
         cancelFetch();
