@@ -35,6 +35,10 @@ extern NSNotificationName const SGRFieldPaletteDidChangeNotification;
 // that does not clip): positive values draw outside. The field never clips.
 @property (nonatomic) UIEdgeInsets bleed;
 @property (nonatomic) BOOL showsBackdrop;
+@property (nonatomic) BOOL fills;
+@property (nonatomic) CGFloat backdropOpacity;
+@property (nonatomic) CGFloat fillOpacity;
+@property (nonatomic) CGFloat fluidOpacity;
 // The player's moving field instead of the still backdrop (SGRFlow.h): the artwork's colors drifting
 // over the whole of the bounds, with no fade to black. It moves only while the field is in a window,
 // the app is in front, the player is not opening or closing, Reduce Motion and Low Power Mode are off
@@ -85,6 +89,9 @@ extern NSNotificationName const SGRFieldPaletteDidChangeNotification;
 // as the last call is a no-op, and a result that lands after a newer call is dropped. nil keeps
 // what the field shows.
 - (void)setArtwork:(UIImage *)image identity:(NSString *)identity animated:(BOOL)animated;
+- (void)refreshStyleAnimated:(BOOL)animated;
+- (void)whenColored:(void (^)(void))colored;
+- (void)setLyricsBlurred:(BOOL)blurred animated:(BOOL)animated;
 // Withdraw a revoked source immediately, including its rendered layers and outstanding palette.
 - (void)clearArtwork;
 

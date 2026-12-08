@@ -43,6 +43,7 @@ typedef struct {
 // `strong` NO is the tint as it was before the Home look (2026-10-11): the dominant color at a luminance of 0.05
 // with 35% of it mixed into `surface`, a faint cast rather than the cover's color.
 + (void)tintForImage:(UIImage *)image surface:(UIColor *)surface strong:(BOOL)strong completion:(void (^)(UIColor *tint))completion;
++ (void)tintForImage:(UIImage *)image surface:(UIColor *)surface completion:(void (^)(UIColor *tint))completion;
 @end
 
 // Any color made fit to be a field, the same way the edge color is: for a color Spotify hands over

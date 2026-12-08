@@ -327,4 +327,8 @@ static UIColor *tintOf(CGImageRef image, UIColor *surface, BOOL strong) {
     });
 }
 
++ (void)tintForImage:(UIImage *)image surface:(UIColor *)surface completion:(void (^)(UIColor *tint))completion {
+    [self tintForImage:image surface:surface strong:NO completion:completion];
+}
+
 @end

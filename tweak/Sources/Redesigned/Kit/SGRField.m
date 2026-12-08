@@ -118,6 +118,8 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     NSString *_identity;
     NSUInteger _generation;
     BOOL _read, _clipCovered;
+    BOOL _colored;
+    NSMutableArray<void (^)(void)> *_whenColored;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -471,6 +473,31 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     SGRAnimate(SGRMotionFade, ^{ veil.alpha = 0; }, ^(BOOL finished) { [veil removeFromSuperview]; });
 }
 
+- (void)whenColored:(void (^)(void))colored {
+    if (!colored) return;
+    if (_colored) {
+        colored();
+        return;
+    }
+    if (!_whenColored) _whenColored = [NSMutableArray array];
+    [_whenColored addObject:[colored copy]];
+}
+
+- (void)didColor {
+    if (_colored) return;
+    _colored = YES;
+    NSArray<void (^)(void)> *pending = _whenColored;
+    _whenColored = nil;
+    for (void (^colored)(void) in pending) colored();
+}
+
+- (void)refreshStyleAnimated:(BOOL)animated {
+    [self setNeedsLayout];
+}
+
+- (void)setLyricsBlurred:(BOOL)blurred animated:(BOOL)animated {
+}
+
 - (void)applyPalette:(SGRPalette *)palette animated:(BOOL)animated {
     _read = YES;
     // Under the veil the color goes in at once, and the page fades in with it.
@@ -503,6 +530,7 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     _paletteColor = palette.fieldColor;
     _paletteCurrent = YES;
     if (!_overrideColor) [self applyColor:palette.fieldColor animated:animated];
+    [self didColor];
     [self sgr_showPage:@"its artwork was read"];
     [NSNotificationCenter.defaultCenter postNotificationName:SGRFieldPaletteDidChangeNotification object:self];
 }
@@ -518,6 +546,7 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     if (color) {
         _read = YES;
         [self applyColor:color animated:animated];
+        [self didColor];
         [self sgr_showPage:@"its owner gave it its color"];
     } else if (_paletteColor) {
         [self applyColor:_paletteColor animated:animated];

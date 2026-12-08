@@ -60,3 +60,11 @@ void SGRAnimate(SGRMotion motion, void (^animations)(void), void (^completion)(B
 
 // Layout with an explicit host: Reduce Motion crossfades the old and new layout in place.
 void SGRAnimateLayout(UIView *host, void (^animations)(void), void (^completion)(BOOL finished));
+
+static inline UIFont *SGRFont(UIFontTextStyle style, UIFontWeight weight, UIContentSizeCategory largest) {
+    return SGCategoryCappedFont(style, weight, largest);
+}
+
+static inline UIFont *SGRMonospacedDigitsFont(UIFont *font) {
+    return SGMonospacedDigitsFont(font);
+}
