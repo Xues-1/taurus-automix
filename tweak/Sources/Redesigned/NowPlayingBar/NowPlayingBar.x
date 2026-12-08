@@ -17,7 +17,8 @@ UIView *SGRFindByIdentifier(UIView *root, NSString *identifier, const void *cach
 
 static const CGFloat kCardRadius = 24;
 static char kGlassKey, kProgressViewKey, kProgressAlphaKey, kNowPlayingBarTitleKey, kNowPlayingBarArtistKey;
-static __weak UIVisualEffectView *sg_cardGlass;
+static __weak UIView *sg_cardGlass;
+static __weak UIView *sgr_nowPlayingCard;
 static __weak UIView *sg_cardArtwork;
 static __weak UIView *sg_cardContent;
 static __weak UIView *sg_progressLine;
@@ -29,7 +30,7 @@ static __weak UIView *sg_dockHost;
 static NSTimer *sg_progressTimer;
 
 CGRect SGRNowPlayingCardFrameIn(UIView *host, CGFloat *radius) {
-    UIVisualEffectView *glass = sg_cardGlass;
+    UIView *glass = sg_cardGlass;
     if (!glass.superview || !glass.window || !host) return CGRectNull;
     if (radius) *radius = MIN(kCardRadius, glass.bounds.size.height / 2);
     return [host convertRect:glass.bounds fromView:glass];
@@ -567,7 +568,7 @@ static id sg_artworkObserver;
 static void applyDock(BOOL animated) {
     UIView *view = sg_container.viewIfLoaded;
     UIView *host = sg_dockHost;
-    UIVisualEffectView *glass = sg_cardGlass;
+    UIView *glass = sg_cardGlass;
     if (!view || !host || !host.window || glass.superview != view) return;
 
     // Nothing is playing (or the player has not reported): there is no pill, and the card stays as Spotify has it.
