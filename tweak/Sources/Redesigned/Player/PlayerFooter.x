@@ -129,6 +129,12 @@ static CGFloat moveTo(UIView *arranged, UIView *view, CGPoint point, UIView *hos
 void SGRPlayerLyricsChanged(void) {
     SGRPlayerMotionLyricsChanged();
     SGRPlayerVisualiserUpdate();
+    SGRGlyphButton *queueGlyph = sg_queueGlyph;
+    if (queueGlyph) {
+        BOOL qOpen = SGRPlayerQueueShown();
+        queueGlyph.glyph.tintColor = qOpen ? SGRPrimary() : SGRSecondary();
+        queueGlyph.accessibilityTraits = UIAccessibilityTraitButton | (qOpen ? UIAccessibilityTraitSelected : 0);
+    }
     SGRGlyphButton *glyph = sg_lyricsGlyph;
     if (!glyph) return;
     BOOL enabled = SGRPlayerLyricsAvailable() || SGRPlayerLyricsOpen(), open = SGRPlayerLyricsOpen();
@@ -140,12 +146,6 @@ void SGRPlayerLyricsChanged(void) {
     [glyph.glyph setSymbol:open ? kLyricsSymbolOpen : kLyricsSymbol animated:animated];
     glyph.enabled = enabled;
     glyph.glyph.tintColor = open ? SGRPrimary() : SGRSecondary();
-    SGRGlyphButton *queueGlyph = sg_queueGlyph;
-    if (queueGlyph) {
-        BOOL qOpen = SGRPlayerQueueShown();
-        queueGlyph.glyph.tintColor = qOpen ? SGRPrimary() : SGRSecondary();
-        queueGlyph.accessibilityTraits = UIAccessibilityTraitButton | (qOpen ? UIAccessibilityTraitSelected : 0);
-    }
     void (^mark)(void) = ^{
         glyph.enabled = enabled;
         glyph.glyph.tintColor = open ? SGRPrimary() : SGRSecondary();
@@ -347,7 +347,8 @@ static void lowerRow(UIView *row) {
     CGFloat queueX = round(width * (rtl ? kLeading : kTrailing));
     CGFloat queueFrom = moveTo(arrangedAround(queue, host), queue, CGPointMake(CGRectGetMidX(queue.bounds), CGRectGetMidY(queue.bounds)), host, queueX);
     if (SGRPlayerQueueStyle() == SGRPlayerQueueStyleMusic) {
-        if (queue) SGRPlayerVanish(queue);
+        SGRPlayerVanish(queue);
+        SGRPlayerVanish(arrangedAround(queue, host));
         SGRGlyphButton *queueGlyph = objc_getAssociatedObject(host, &kQueueGlyphKey);
         if (!queueGlyph) {
             queueGlyph = [SGRGlyphButton buttonWithSymbol:@"list.bullet" pointSize:kLyricsGlyphSize title:@"Queue"];

@@ -56,12 +56,12 @@ static const CGFloat kLivingHeight = 200;
 // The lines on their own: the controls under them fade after this long without a touch.
 static const NSTimeInterval kRest = 4;
 
-static char kOverlayKey, kPlateKey, kTitleKey, kArtistKey, kStackKey;
+static char kOverlayKey, kPlateKey, kTitleKey, kArtistKey, kStackKey, kQueuePageKey;
 #import "PlayerQueue.h"
 static BOOL sg_open;
 static BOOL sg_queuePage;
-static __weak UIViewController *sg_queueVC;
 static BOOL sg_moving;                      // the transition is in flight, so no layout pass may re-place it
+static NSUInteger sg_openGeneration;        // only the latest accepted transition may settle
 static __weak UIView *sg_host;              // SPTNowPlayingView
 static __weak UIViewController *sg_info, *sg_duration, *sg_floating;
 static __weak UIView *sg_titleElement;      // the arranged element view holding the title and the artist
@@ -84,6 +84,7 @@ static void restartRest(void);
 @property (nonatomic, readonly) UIImageView *cover;
 @property (nonatomic, readonly) UIView *stage;       // holds the lines' view alone
 @property (nonatomic, readonly) SGRKaraokeView *lyrics;
+@property (nonatomic, readonly) SGRKaraokeView *madeLyrics;
 @end
 
 @implementation SGRPlayerLyricsOverlay {
@@ -122,6 +123,13 @@ static void restartRest(void);
 - (UIView *)thumb { return _thumb; }
 - (UIImageView *)cover { return _cover; }
 - (UIView *)stage { return _stage; }
+- (SGRKaraokeView *)madeLyrics { return _lyrics; }
+
+- (void)setHidden:(BOOL)hidden {
+    BOOL changed = self.hidden != hidden;
+    [super setHidden:hidden];
+    if (changed) SGRPlayerQueueVisibilityChanged(objc_getAssociatedObject(self, &kQueuePageKey));
+}
 
 // The lines seek when they are tapped and the thumbnail brings the player back, so everywhere else the
 // overlay would only swallow touches: a view that takes them does, even with nothing on it.
@@ -131,6 +139,13 @@ static void restartRest(void);
 // not in, so the add button and the menu that rode up with it are past Spotify's own reach. Asked here
 // directly, the row answers for where it is drawn.
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *carried = sg_open && sg_queuePage ? sg_info.viewIfLoaded : nil;
+    if (carried && carried.alpha > 0.01) {
+        UIView *inRow = [carried hitTest:[carried convertPoint:point fromView:self] withEvent:event];
+        for (UIView *v = inRow; v && v != carried; v = v.superview) {
+            if ([v isKindOfClass:UIControl.class]) return inRow;
+        }
+    }
     UIView *hit = [super hitTest:point withEvent:event];
     if (hit != self) return hit;
     UIView *row = sg_open ? sg_info.viewIfLoaded : nil;
@@ -324,6 +339,28 @@ static void clipStageAboveControls(SGRPlayerLyricsOverlay *overlay) {
     [CATransaction commit];
 }
 
+static UIViewController *queuePageOf(SGRPlayerLyricsOverlay *overlay) {
+    UIViewController *page = objc_getAssociatedObject(overlay, &kQueuePageKey);
+    BOOL created = NO;
+    if (!page) {
+        page = SGRPlayerQueuePage();
+        page.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        objc_setAssociatedObject(overlay, &kQueuePageKey, page, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        created = YES;
+    }
+    UIViewController *player = sg_player;
+    if (player && page.parentViewController != player) {
+        if (page.parentViewController) {
+            [page willMoveToParentViewController:nil];
+            [page removeFromParentViewController];
+        }
+        [player addChildViewController:page];
+        [page didMoveToParentViewController:player];
+    }
+    if (created && page) SGRPlayerQueuePageConfigure(page, 0, nil);
+    return page;
+}
+
 // Puts the overlay's own views where the measurements say, without animating. The thumbnail is laid out
 // at the size and place Spotify draws its cover at and moved by its transform alone, so a pass that
 // runs while it is up leaves it exactly where the eye has it: the two are worked out from one
@@ -339,33 +376,32 @@ static void place(SGRPlayerLyricsOverlay *overlay, UIView *host, SGRLyricsLayout
     plate.center = CGPointMake(CGRectGetMidX(overlay.thumb.bounds), CGRectGetMidY(overlay.thumb.bounds));
     overlay.stage.bounds = (CGRect){CGPointZero, stage.size};
     overlay.stage.center = CGPointMake(CGRectGetMidX(stage), CGRectGetMidY(stage));
-    overlay.lyrics.frame = overlay.stage.bounds;
-    overlay.lyrics.extrasEnabled = SGEnabled(SGRKeyPlayerTranslateButton);
     if (sg_queuePage) {
-        UIViewController *q = sg_queueVC ?: SGRPlayerQueuePage();
-        sg_queueVC = q;
+        UIViewController *q = queuePageOf(overlay);
+        if (overlay.madeLyrics.superview == overlay.stage) [overlay.madeLyrics removeFromSuperview];
         if (q) {
-            if (!q.parentViewController && sg_player) [sg_player addChildViewController:q];
-            if (q.view.superview != overlay.stage) {
-                [overlay.stage addSubview:q.view];
-                if (q.parentViewController == sg_player) [q didMoveToParentViewController:sg_player];
-            }
+            if (q.view.superview != overlay.stage) [overlay.stage addSubview:q.view];
             q.view.frame = overlay.stage.bounds;
             q.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
             q.view.hidden = NO;
-            SGRPlayerQueuePageConfigure(q, 0, nil);
+            [q.view layoutIfNeeded];
         }
-        overlay.lyrics.hidden = YES;
+        SGRSingControlRemoveForPage(overlay.stage);
+        overlay.stage.layer.mask = nil;
         SGRPlayerQueueVisibilityChanged(q);
     } else {
-        overlay.lyrics.hidden = NO;
-        if (sg_queueVC) {
-            sg_queueVC.view.hidden = YES;
-            SGRPlayerQueueVisibilityChanged(sg_queueVC);
+        UIViewController *existingQ = objc_getAssociatedObject(overlay, &kQueuePageKey);
+        if (existingQ.isViewLoaded && existingQ.view.superview == overlay.stage) {
+            existingQ.view.hidden = YES;
+            [existingQ.view removeFromSuperview];
+            SGRPlayerQueueVisibilityChanged(existingQ);
         }
+        overlay.lyrics.frame = overlay.stage.bounds;
+        overlay.lyrics.extrasEnabled = SGEnabled(SGRKeyPlayerTranslateButton);
+        overlay.lyrics.hidden = NO;
+        syncSingControl(overlay);
+        clipStageAboveControls(overlay);
     }
-    syncSingControl(overlay);
-    clipStageAboveControls(overlay);
 }
 
 // Where the thumbnail's view has to go to land on `l.thumb`, as a transform about its own center: the
@@ -493,7 +529,7 @@ static BOOL coveredBySheet(void) {
 static BOOL mayCount(void) {
     SPTPlayerState *state = SGPlayerState();
     UIView *host = sg_host;
-    return SGEnabled(SGRKeyLyricsAutoHide) && sg_open && !sg_alone && !sg_touching && !sg_singHolding && host.window && state && !state.isPaused
+    return SGEnabled(SGRKeyLyricsAutoHide) && sg_open && !sg_queuePage && !sg_alone && !sg_touching && !sg_singHolding && host.window && state && !state.isPaused
         && !UIAccessibilityIsVoiceOverRunning()
         && UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
 }
@@ -529,7 +565,7 @@ static void singHolding(BOOL holding) {
 
 static void syncSingControl(SGRPlayerLyricsOverlay *overlay) {
     if (!overlay) return;
-    if (!SGEnabled(SGRKeyPlayerKaraokeButton)) {
+    if (sg_queuePage || !SGEnabled(SGRKeyPlayerKaraokeButton)) {
         SGRSingControlRemoveForPage(overlay.stage);
         return;
     }
@@ -622,7 +658,7 @@ static void syncSingControl(SGRPlayerLyricsOverlay *overlay) {
 
 static void setAlone(BOOL alone, BOOL animated) {
     UIView *host = sg_host;
-    if (alone == sg_alone || !host || (alone && !sg_open)) return;
+    if (alone == sg_alone || !host || (alone && (!sg_open || sg_queuePage))) return;
     SGRLyricsLayout l = layoutIn(host);
     // Going alone needs somewhere to put the lines. Coming back never waits for it: the controls and the
     // lines' tap are given back even when the player can no longer be measured.
@@ -681,6 +717,7 @@ static void setOpen(BOOL open, BOOL animated) {
         return;
     }
     if (!open) setAlone(NO, NO);
+    NSUInteger generation = ++sg_openGeneration;
     sg_open = open;
     SGRPlayerLyricsChanged();
 
@@ -700,10 +737,12 @@ static void setOpen(BOOL open, BOOL animated) {
         overlay.cover.image = SGRNowPlayingArtwork(NULL, NULL);
         overlay.stage.alpha = 0;
         overlay.stage.transform = entering;
-        // Not under VoiceOver, which keeps the controls up, nor under a sheet.
-        overlay.lyrics.browsingBegan = ^{
-            if (!UIAccessibilityIsVoiceOverRunning() && !coveredBySheet()) setAlone(YES, YES);
-        };
+        if (!sg_queuePage) {
+            // Not under VoiceOver, which keeps the controls up, nor under a sheet.
+            overlay.lyrics.browsingBegan = ^{
+                if (!UIAccessibilityIsVoiceOverRunning() && !coveredBySheet()) setAlone(YES, YES);
+            };
+        }
         // Spotify's cover goes the moment the redesign's own takes its place: the same picture at the
         // same size with the same corners, so there is nothing to see in the swap. Coming back it waits
         // for the thumbnail to land on it, or the two would be on screen at once, one of them half size.
@@ -727,11 +766,17 @@ static void setOpen(BOOL open, BOOL animated) {
     };
     void (^settled)(BOOL) = ^(BOOL finished) {
         sg_moving = NO;
-        if (sg_open) return;   // opened again while it was going away
+        if (generation != sg_openGeneration) return;
+        if (sg_open) {
+            if (sg_queuePage) SGRPlayerQueueVisibilityChanged(objc_getAssociatedObject(overlay, &kQueuePageKey));
+            return;   // opened again while it was going away
+        }
         sg_queuePage = NO;
-        if (sg_queueVC) {
-            sg_queueVC.view.hidden = YES;
-            SGRPlayerQueueVisibilityChanged(sg_queueVC);
+        UIViewController *queuePage = objc_getAssociatedObject(overlay, &kQueuePageKey);
+        if (queuePage.isViewLoaded) {
+            queuePage.view.hidden = YES;
+            [queuePage.view removeFromSuperview];
+            SGRPlayerQueueVisibilityChanged(queuePage);
         }
         SGRSingControlRemoveForPage(overlay.stage);
         SGRPlayerCoverList().alpha = 1;
@@ -773,7 +818,11 @@ void SGRPlayerToggleLyrics(void) {
         if (!SGRPlayerLyricsAvailable()) return;
         sg_queuePage = NO;
         UIView *host = sg_host;
-        if (host) place(overlayIn(host), host, layoutIn(host));
+        if (host) {
+            SGRPlayerLyricsOverlay *overlay = overlayIn(host);
+            place(overlay, host, layoutIn(host));
+            SGRPlayerQueueVisibilityChanged(objc_getAssociatedObject(overlay, &kQueuePageKey));
+        }
         SGRPlayerLyricsChanged();
         restartRest();
         return;
@@ -794,7 +843,11 @@ void SGRPlayerToggleQueuePage(void) {
         [sg_rest invalidate];
         sg_rest = nil;
         UIView *host = sg_host;
-        if (host) place(overlayIn(host), host, layoutIn(host));
+        if (host) {
+            SGRPlayerLyricsOverlay *overlay = overlayIn(host);
+            place(overlay, host, layoutIn(host));
+            SGRPlayerQueueVisibilityChanged(objc_getAssociatedObject(overlay, &kQueuePageKey));
+        }
         SGRPlayerLyricsChanged();
         return;
     }
@@ -861,7 +914,7 @@ static void replace(void) {
             dispatch_async(dispatch_get_main_queue(), ^{ [weakHost setNeedsLayout]; });
         }
         SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(host, &kOverlayKey);
-        if (overlay.superview) clipStageAboveControls(overlay);
+        if (overlay.superview && !sg_queuePage) clipStageAboveControls(overlay);
         return;
     }
     lookedAgain = 0;
@@ -878,7 +931,7 @@ static void replace(void) {
     place(overlay, host, l);
     overlay.thumb.transform = thumbTransform(l);
     overlay.cover.layer.cornerRadius = thumbRadius(l, YES);
-    overlay.lyrics.frame = overlay.stage.bounds;
+    if (!sg_queuePage) overlay.lyrics.frame = overlay.stage.bounds;
     SGRPlayerCoverList().alpha = 0;
 }
 
@@ -991,7 +1044,7 @@ static void replace(void) {
 
 // The lines go once the grace is over and nothing is looking for the track's own any more.
 - (void)closeIfNone {
-    if (!_graceOver || !sg_open || SGRPlayerLyricsAvailable() || SGKaraokeLooking(SGKaraokePlayingTrack())) return;
+    if (!_graceOver || !sg_open || sg_queuePage || SGRPlayerLyricsAvailable() || SGKaraokeLooking(SGKaraokePlayingTrack())) return;
     NSString *playingTrack = SGURIString(SGPlayerState().track.URI);
     if (!playingTrack || ![playingTrack isEqualToString:_track]) return;
     SGLog(@"redesign player: no lyrics for the track that came on, the cover is back");

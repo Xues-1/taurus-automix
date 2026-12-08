@@ -542,7 +542,7 @@ NSString *SGAutoMixTransitionDetails(void) {
     id state = SGPlayerState() ?: sg_state;
     NSDictionary *details = metadata(get(state, @"track"));
     NSMutableArray *lines = [NSMutableArray array];
-    [lines addObject:sg_player ? @"Playback controls: connected" : @"Playback controls: waiting for the player"];
+    [lines addObject:(sg_player ?: SGAutoMixPlayerBridgeActivePlayer()) ? @"Playback controls: connected" : @"Playback controls: waiting for the player"];
     if (available(sg_preferences)) {
         [lines addObject:[NSString stringWithFormat:@"Spotify AutoMix: %@", readBool(sg_preferences, @"audioAutomix") ? @"on" : @"off"]];
         [lines addObject:[NSString stringWithFormat:@"Spotify crossfade: %@ · %.1f s", readBool(sg_preferences, @"audioCrossfade") ? @"on" : @"off", readTime(sg_preferences) / 1000.0]];
