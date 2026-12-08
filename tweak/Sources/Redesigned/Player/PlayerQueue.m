@@ -32,7 +32,6 @@ static NSString *const SGAlbumCoverChanged = @"SGAlbumCoverChanged";
 static NSString *const SGAlbumCoverChangeKindKey = @"kind";
 static NSString *const SGAlbumCoverChangeKeys = @"keys";
 static inline BOOL SGAlbumCoverHasStills(void) { return NO; }
-static inline BOOL SGRArtworkAppIsActive(void) { return UIApplication.sharedApplication.applicationState == UIApplicationStateActive; }
 @interface SGRAnimatedCoversStub : NSObject
 - (BOOL)watch:(UIView *)owner;
 - (void)bind:(UIView *)owner parent:(UIView *)parent frame:(CGRect)frame radius:(CGFloat)radius
