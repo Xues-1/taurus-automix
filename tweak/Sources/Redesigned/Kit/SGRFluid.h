@@ -29,10 +29,12 @@ void SGRResetFluidSettings(void);   // all five back to their standard values, o
 extern NSNotificationName const SGRFluidSettingsDidChangeNotification;
 
 @interface SGRFluidLayer : CALayer
+@property (nonatomic, copy) void (^backdropChanged)(NSTimeInterval duration);
 // The cover, blurred off the main thread and crossfaded in. The same image again is a no-op.
 - (void)setArtwork:(UIImage *)image animated:(BOOL)animated;
 // Turning, or held still where it is. Off to begin with.
 @property (nonatomic) BOOL moving;
+@property (nonatomic, readonly) BOOL artworkMoving;
 // The part of the layer on screen, in its own coordinates: the copies turn about points in it and the
 // shade darkens its bottom, whatever the layer bleeds past it. The whole layer while empty.
 @property (nonatomic) CGRect visibleRect;

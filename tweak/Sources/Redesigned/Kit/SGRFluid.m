@@ -112,6 +112,10 @@ static UIImage *blurred(UIImage *image, BOOL contrast, CGFloat radius, CGFloat s
     CGRect _laidOutFor;
 }
 
+- (BOOL)artworkMoving {
+    return _moving;
+}
+
 - (instancetype)init {
     if (!(self = [super init])) return nil;
     self.masksToBounds = YES;
