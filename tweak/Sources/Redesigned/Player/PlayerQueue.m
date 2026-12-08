@@ -33,7 +33,14 @@ static NSString *const SGAlbumCoverChangeKindKey = @"kind";
 static NSString *const SGAlbumCoverChangeKeys = @"keys";
 static inline BOOL SGAlbumCoverHasStills(void) { return NO; }
 static inline BOOL SGRArtworkAppIsActive(void) { return UIApplication.sharedApplication.applicationState == UIApplicationStateActive; }
-static inline id SGRExtraCovers(void) { return nil; }
+@interface SGRAnimatedCoversStub : NSObject
+- (BOOL)watch:(UIView *)owner;
+- (void)bind:(UIView *)owner parent:(UIView *)parent frame:(CGRect)frame radius:(CGFloat)radius
+       album:(NSString *)album occurrence:(id)occurrence bar:(BOOL)bar valid:(BOOL (^)(void))valid;
+- (void)forget:(UIView *)owner;
+- (void)changed;
+@end
+static inline SGRAnimatedCoversStub *SGRExtraCovers(void) { return nil; }
 
 static const NSUInteger kMaxRows = 50;
 static const NSUInteger kHistoryRows = 10;
