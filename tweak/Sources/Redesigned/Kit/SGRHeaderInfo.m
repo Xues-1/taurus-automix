@@ -1,5 +1,6 @@
 #import "Core/SGCore.h"
 #import "SGRHeaderInfo.h"
+#import "SGRAccent.h"
 #import "SGRActionRow.h"
 #import "SGRRestyle.h"
 #import "SGRTokens.h"
@@ -123,9 +124,9 @@ static BOOL setText(UILabel *label, NSString *text) {
         if (a.tint == SGArtistLogoTintWhite) {
             shown = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
             tint = UIColor.whiteColor;
-        } else if (a.tint == SGArtistLogoTintBlack) {
+        } else if (a.tint == SGArtistLogoTintAccent) {
             shown = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-            tint = UIColor.blackColor;
+            tint = SGRAccentColor() ?: UIColor.whiteColor;
         }
         _logo.tintColor = tint;
         _logo.image = shown;
