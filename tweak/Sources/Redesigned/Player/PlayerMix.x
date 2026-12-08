@@ -5,6 +5,7 @@
 #import "Shared/SGMediaClock.h"
 #import <os/lock.h>
 
+#import <UIKit/UIKit.h>
 // Phase 2 stubs until Phase 3 ports SGAlbumCovers.
 static inline NSURL *SGAlbumCoverStillURL(NSString *album) { return nil; }
 static inline void SGAlbumCoverMarkOwnedImageView(UIView *view) {}

@@ -36,22 +36,3 @@ void SGRPlayerMixMorphChanged(BOOL hidden);
 NSURL *SGRPlayerTrackCoverURL(SPTPlayerTrack *track, NSString *albumURI, BOOL small);
 NSArray<NSURL *> *SGRPlayerNativeCoverURLs(SPTPlayerTrack *track);
 NSProgress *SGRLoadTrackCover(NSURL *url, void (^done)(UIImage *image));
-
-#pragma mark - the cover's stage (PlayerArtwork.x)
-
-@interface SGRMixPage : NSObject
-@property(nonatomic, weak, readonly) UICollectionView *pager;
-@property(nonatomic, weak, readonly) UIView *cover;
-@property(nonatomic, readonly) NSIndexPath *item;
-@end
-
-@class SGRArtworkLease;
-NSUInteger SGRPlayerMutationGeneration(SGRArtworkLease *lease);
-SGRMixPage *SGRPlayerObservePage(UICollectionView *pager);
-SGRMixPage *SGRPlayerCandidatePage(UICollectionView *pager);
-BOOL SGRPlayerPagerMoving(UIScrollView *pager);
-BOOL SGRPlayerPageMatches(SGRMixPage *page, NSString *uri, NSString *uid);
-SGRArtworkLease *SGRPlayerAcquireArtwork(SGRMixPage *page, UIView *stage);
-void SGRPlayerUpdateArtwork(SGRArtworkLease *lease, NSString *uri, NSString *uid, UIImage *discPrint);
-void SGRPlayerReleaseArtwork(SGRArtworkLease *lease);
-BOOL SGRPlayerMorphHoldsCover(void);

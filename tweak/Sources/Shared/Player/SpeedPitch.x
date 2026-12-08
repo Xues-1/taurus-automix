@@ -322,6 +322,16 @@ BOOL SGPlayerSpeedAllowed(void) {
     return tapped();
 }
 
+uint64_t SGPlayerArmDJMute(NSTimeInterval seconds) {
+    return 0;
+}
+
+void SGPlayerEndDJMute(uint64_t token) {}
+
+AudioUnit SGPlayerMusicOutput(void) {
+    return NULL;
+}
+
 void SGSetPlayerSpeed(double speed) {
     if (!tapped()) return;
     sg_speed = (float)speed;

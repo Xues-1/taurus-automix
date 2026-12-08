@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import <AudioToolbox/AudioToolbox.h>
 
 void SGPlayerMenuWatchMoreButton(UIView *button);
 BOOL SGSpeedPitchMenuIsPlayer(UIViewController *menu);
@@ -26,3 +27,6 @@ void SGSetPlayerPitchFollowsSpeed(BOOL follows);
 
 // Current downstream processing delay, in seconds. Atomic unit ownership; safe off-render.
 double SGPlayerAudioLatency(void);
+uint64_t SGPlayerArmDJMute(NSTimeInterval seconds);
+void SGPlayerEndDJMute(uint64_t token);
+AudioUnit SGPlayerMusicOutput(void);
