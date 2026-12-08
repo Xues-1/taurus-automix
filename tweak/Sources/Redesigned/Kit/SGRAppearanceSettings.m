@@ -5,15 +5,30 @@
 #import "Redesigned/Home/Home.h"
 #import "Redesigned/Navbar/Navbar.h"
 
+static void chooseColor(NSInteger rgb) {
+    NSUserDefaults *store = NSUserDefaults.standardUserDefaults;
+    NSArray<NSNumber *> *recent = SGRAccentRecentFrom([store objectForKey:SGRKeyAccentRecent]);
+    [store setObject:SGRAccentRecentAdding(recent, rgb, SGRPickedAccentRGB()) forKey:SGRKeyAccentRecent];
+    SGSetInt(SGRKeyAccent, rgb);
+    SGSetInt(SGRKeyAccentCustom, rgb);
+    SGRAccentPreferencesChanged();
+}
+
+static void pickAccentColor(void) {
+    SGRPickAccent(@"Accent colour", SGRPickedAccentRGB(),
+                  SGRAccentRecentFrom([NSUserDefaults.standardUserDefaults objectForKey:SGRKeyAccentRecent]),
+                  ^(NSInteger rgb) { chooseColor(rgb); });
+}
+
 static void chooseAccent(void) {
     if (!SGRAccentColor()) {
-        SGRPickAccent();
+        pickAccentColor();
         return;
     }
     UIViewController *top = SGTopController();
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Accent colour" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Pick a colour" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGRPickAccent(); }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Spotify's green" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) { SGSetInt(SGRKeyAccent, -1); }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Pick a colour" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { pickAccentColor(); }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Spotify's green" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) { SGSetInt(SGRKeyAccent, -1); SGRAccentPreferencesChanged(); }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     sheet.popoverPresentationController.sourceView = top.view;
     sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(top.view.bounds), CGRectGetMidY(top.view.bounds), 0, 0);
@@ -32,6 +47,9 @@ NSArray<SGModRow *> *SGRAppearanceRows(void) {
     return @[
         profile,
         gradient,
-        SGWithSymbol(SGStatActionRow(@"Accent colour", nil, ^NSString *{ return SGRAccentLabel(); }, ^{ chooseAccent(); }), @"paintpalette"),
+        SGWithSymbol(SGStatActionRow(@"Accent colour", nil, ^NSString *{
+            NSInteger rgb = SGRPickedAccentRGB();
+            return (rgb < 0 || rgb > 0xFFFFFF) ? @"Spotify's green" : [NSString stringWithFormat:@"#%06lX", (long)rgb];
+        }, ^{ chooseAccent(); }), @"paintpalette"),
     ];
 }

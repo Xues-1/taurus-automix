@@ -110,4 +110,5 @@ void SGRPickAccent(NSString *title, NSInteger current, NSArray<NSNumber *> *rece
 
 @class SGModRow;
 @class SGModSection;
+NSArray<SGModRow *> *SGRAppearanceRows(void);
 NSArray<SGModSection *> *SGRAppearanceSections(void);
