@@ -24,7 +24,7 @@ static void glassBehindRoundButtons(UIViewController *unit) {
         if (child.hidden || child.alpha == 0 || f.size.width < 20 || f.size.height < 20) continue;
         if (f.size.width > f.size.height * 1.4) continue;
         CGFloat side = MAX(kButtonMin, MIN(MAX(f.size.width, f.size.height), kButtonMax));
-        UIVisualEffectView *glass = SGGlassAt(host, index++);
+        UIView *glass = SGGlassAt(host, index++);
         if (glass.overrideUserInterfaceStyle != UIUserInterfaceStyleDark) glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
         glass.frame = CGRectMake(CGRectGetMidX(f) - side / 2, CGRectGetMidY(f) - side / 2, side, side);
         SGShapeGlass(glass, side / 2, YES);

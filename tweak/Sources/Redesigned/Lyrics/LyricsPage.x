@@ -29,7 +29,7 @@ static UIView *clearAncestors(UIView *view) {
     page.layer.backgroundColor = NULL;
     sgr_lyricsPageRoot = clearAncestors(page);
 
-    UIVisualEffectView *glass = SGGlassFor(page, &kPageGlassKey);
+    UIView *glass = SGGlassFor(page, &kPageGlassKey);
     if (glass.overrideUserInterfaceStyle != UIUserInterfaceStyleDark) glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     glass.frame = page.bounds;
     glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;

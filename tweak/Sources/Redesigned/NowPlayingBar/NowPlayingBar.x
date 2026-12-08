@@ -642,7 +642,7 @@ static void styleNowPlayingBar(UIViewController *container) {
     }
     restyleCardContent(card ?: bar);
 
-    UIVisualEffectView *glass = SGGlassFor(container.view, &kGlassKey);
+    UIView *glass = SGGlassFor(container.view, &kGlassKey);
     if (glass.overrideUserInterfaceStyle != UIUserInterfaceStyleDark) glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     sg_cardGlass = glass;
     glass.frame = frame;

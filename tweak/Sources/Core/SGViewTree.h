@@ -2,19 +2,38 @@
 #import <UIKit/UIKit.h>
 
 void SGForEachView(UIView *view, void (^fn)(UIView *));
+// First table in depth-first order, testing the view before the cutoff. A limit of 5
+// descends from depths 0...5 and can therefore match a table at depth 6.
+UITableView *SGTableIn(UIView *view, NSInteger remainingDepth);
 CGRect SGFrameIn(UIView *view, UIView *target);
 // Whether `view` sits under `root`, stopping at a visual effect view on the way up.
 BOOL SGIsInside(UIView *view, UIView *root);
+// Whether no view from `view` up to (not including) `root` is hidden.
+BOOL SGShownUnder(UIView *view, UIView *root);
+// A wide stack view with at least two arranged children: a player row, or the row of items in the tab bar.
+BOOL SGIsRow(UIView *view);
+// The first row (SGIsRow) under `host`.
 UIStackView *SGRowIn(UIView *host);
-UIView *SGFindIdentifier(UIView *root, NSString *prefix, const void *key);
+// Whether `cls`'s name contains `marker`, worked out once per class and marker. `marker`
+// must be a string literal: answers are kept by its address.
+BOOL SGClassNamed(Class cls, NSString *marker);
+// Resolve once at the hook site. Only a unique replacement for the file discriminator qualifies.
+Class SGFileprivateViewClass(const char *exactName, Class base);
 // Whether any view under `root` has `marker` in its class name.
 BOOL SGHasClass(UIView *root, NSString *marker);
+// The first view under `root` (itself included) that `match` accepts, remembered weakly on `root` under
+// `key` and looked for again once it no longer matches or has left `root`. Nothing found is not remembered.
+UIView *SGFindRemembered(UIView *root, const void *key, BOOL (^match)(UIView *view));
+// SGFindRemembered for the first view whose accessibility identifier starts with `prefix`.
+UIView *SGFindIdentifier(UIView *root, NSString *prefix, const void *key);
 
-// Artwork, glyphs, text and thin lines (progress bar) keep their colour, everything else goes clear.
+// Artwork, glyphs, text and thin lines (progress bar) keep their color, everything else goes clear.
 BOOL SGKeepsColor(UIView *view);
 void SGStripBackgrounds(UIView *view);
 BOOL SGIsVisibleColor(CGColorRef color);
 BOOL SGIsLightColor(CGColorRef color);
+// Spotify's base surface: the neutral #121212 it paints its pages with, or the black AMOLED turns
+// that into.
 BOOL SGIsBaseSurface(CGColorRef color);
 // A painted, card-sized view: the now playing bar's card, for one.
 BOOL SGLooksLikeCard(UIView *view, CGColorRef color);

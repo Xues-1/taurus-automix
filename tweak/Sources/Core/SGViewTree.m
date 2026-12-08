@@ -1,5 +1,53 @@
 #import "SGViewTree.h"
+#import "SGGlass.h"
 #import <objc/runtime.h>
+#import <mach-o/dyld.h>
+#import <os/lock.h>
+
+static NSString *fileprivateKey(const char *name) {
+    const char *marker = strstr(name, "P33_");
+    if (!marker) return nil;
+    const char *hash = marker + strlen("P33_");
+    if (strspn(hash, "0123456789abcdefABCDEF") < 32 || hash[32] < '0' || hash[32] > '9') return nil;
+    return [NSString stringWithFormat:@"%.*s%s", (int)(hash - name), name, hash + 32];
+}
+
+static BOOL inherits(Class cls, Class base) {
+    for (Class ancestor = cls; ancestor; ancestor = class_getSuperclass(ancestor))
+        if (ancestor == base) return YES;
+    return NO;
+}
+
+Class SGFileprivateViewClass(const char *exactName, Class base) {
+    Class cls = objc_lookUpClass(exactName);
+    if (cls) return inherits(cls, base) ? cls : Nil;
+    // All these Swift views live in Spotify's main executable. Do not realize the
+    // system's classes or rescan the image for each hook that needs the fallback.
+    static NSDictionary<NSString *, NSArray<NSString *> *> *index;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableDictionary<NSString *, NSMutableArray<NSString *> *> *names = [NSMutableDictionary dictionary];
+        unsigned count = 0;
+        const char **list = objc_copyClassNamesForImage(_dyld_get_image_name(0), &count);
+        for (unsigned i = 0; i < count; ++i) {
+            NSString *key = fileprivateKey(list[i]);
+            if (!key) continue;
+            if (!names[key]) names[key] = [NSMutableArray array];
+            [names[key] addObject:@(list[i])];
+        }
+        free(list);
+        index = names;
+    });
+    // Same-named classes can sit in other files; only one of the expected kind may stand in.
+    Class found = Nil;
+    for (NSString *name in index[fileprivateKey(exactName)]) {
+        Class candidate = objc_lookUpClass(name.UTF8String);
+        if (!inherits(candidate, base)) continue;
+        if (found) return Nil;
+        found = candidate;
+    }
+    return found;
+}
 
 void SGForEachView(UIView *view, void (^fn)(UIView *)) {
     fn(view);
@@ -10,45 +58,117 @@ CGRect SGFrameIn(UIView *view, UIView *target) {
     return [view.superview convertRect:view.frame toView:target];
 }
 
+UITableView *SGTableIn(UIView *view, NSInteger remainingDepth) {
+    if ([view isKindOfClass:UITableView.class]) return (UITableView *)view;
+    if (remainingDepth < 0) return nil;
+    for (UIView *child in view.subviews) {
+        UITableView *table = SGTableIn(child, remainingDepth - 1);
+        if (table) return table;
+    }
+    return nil;
+}
+
 BOOL SGIsInside(UIView *view, UIView *root) {
     if (!root) return NO;
     for (UIView *v = view; v; v = v.superview) {
-        if ([v isKindOfClass:UIVisualEffectView.class]) return NO;
+        if (SGIsGlassSurface(v)) return NO;
         if (v == root) return YES;
     }
     return NO;
 }
 
+BOOL SGShownUnder(UIView *view, UIView *root) {
+    for (UIView *v = view; v && v != root; v = v.superview) {
+        if (v.hidden) return NO;
+    }
+    return YES;
+}
+
+BOOL SGIsRow(UIView *view) {
+    return [view isKindOfClass:UIStackView.class] && view.bounds.size.width > 200 && ((UIStackView *)view).arrangedSubviews.count >= 2;
+}
+
+// Depth first, as SGForEachView walks, stopping at the first view `match` accepts.
+static UIView *firstMatch(UIView *view, BOOL (^match)(UIView *view)) {
+    if (match(view)) return view;
+    for (UIView *sub in view.subviews) {
+        UIView *found = firstMatch(sub, match);
+        if (found) return found;
+    }
+    return nil;
+}
+
 UIStackView *SGRowIn(UIView *host) {
-    __block UIStackView *row = nil;
-    SGForEachView(host, ^(UIView *v) {
-        if (!row && [v isKindOfClass:UIStackView.class] && v.bounds.size.width > 200 && ((UIStackView *)v).arrangedSubviews.count >= 2) row = (UIStackView *)v;
-    });
-    return row;
+    return (UIStackView *)firstMatch(host, ^BOOL(UIView *v) { return SGIsRow(v); });
+}
+
+BOOL SGClassNamed(Class cls, NSString *marker) {
+    if (!cls || !marker) return NO;
+    // Markers are literals, so the outer level goes by the pointer and never hashes the string.
+    static NSMapTable<NSString *, NSMutableDictionary *> *cache;
+    static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
+    os_unfair_lock_lock(&lock);
+    if (!cache) cache = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsOpaqueMemory | NSPointerFunctionsOpaquePersonality
+                                              valueOptions:NSPointerFunctionsStrongMemory];
+    NSMutableDictionary *answers = [cache objectForKey:marker];
+    if (!answers) [cache setObject:(answers = [NSMutableDictionary dictionary]) forKey:marker];
+    NSNumber *answer = answers[(id<NSCopying>)cls];
+    if (!answer) answers[(id<NSCopying>)cls] = answer = @([NSStringFromClass(cls) containsString:marker]);
+    BOOL matches = answer.boolValue;
+    os_unfair_lock_unlock(&lock);
+    return matches;
 }
 
 BOOL SGHasClass(UIView *root, NSString *marker) {
-    __block BOOL found = NO;
-    SGForEachView(root, ^(UIView *v) {
-        if (!found && [NSStringFromClass(v.class) containsString:marker]) found = YES;
-    });
+    return firstMatch(root, ^BOOL(UIView *v) { return SGClassNamed(v.class, marker); }) != nil;
+}
+
+@interface SGWeakBox : NSObject
+@property (nonatomic, weak) UIView *value;
+@end
+
+@implementation SGWeakBox
+@end
+
+UIView *SGFindRemembered(UIView *root, const void *key, BOOL (^match)(UIView *view)) {
+    if (!root) return nil;
+    SGWeakBox *box = objc_getAssociatedObject(root, key);
+    UIView *cached = box.value;
+    if (cached && match(cached) && [cached isDescendantOfView:root]) return cached;
+    UIView *found = firstMatch(root, match);
+    if (!found) return nil;
+    if (!box) {
+        box = [SGWeakBox new];
+        objc_setAssociatedObject(root, key, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    box.value = found;
     return found;
+}
+
+UIView *SGFindIdentifier(UIView *root, NSString *prefix, const void *key) {
+    return SGFindRemembered(root, key, ^BOOL(UIView *v) { return [v.accessibilityIdentifier hasPrefix:prefix]; });
 }
 
 BOOL SGKeepsColor(UIView *view) {
     return [view isKindOfClass:UIImageView.class] || [view isKindOfClass:UILabel.class] || view.bounds.size.height <= 4;
 }
 
-void SGStripBackgrounds(UIView *view) {
-    if ([view isKindOfClass:UIVisualEffectView.class]) return;
+static void stripBackgrounds(UIView *view) {
+    if (SGIsGlassSurface(view)) return;
+    Class cls = view.class;
     // The karaoke views paint nothing to strip and hold a label for every word in sight.
-    if ([NSStringFromClass(view.class) hasPrefix:@"SGRKaraoke"]) return;
+    if (SGClassNamed(cls, @"SGRKaraoke")) return;
     if (!SGKeepsColor(view)) view.layer.backgroundColor = NULL;
-    if ([view.layer isKindOfClass:CAGradientLayer.class] || [NSStringFromClass(view.class) containsString:@"GradientView"]) view.hidden = YES;
+    if ([view.layer isKindOfClass:CAGradientLayer.class] || SGClassNamed(cls, @"GradientView")) view.hidden = YES;
     for (CALayer *layer in view.layer.sublayers) {
         if ([layer isKindOfClass:CAGradientLayer.class]) layer.hidden = YES;
     }
-    for (UIView *sub in view.subviews) SGStripBackgrounds(sub);
+    for (UIView *sub in view.subviews) stripBackgrounds(sub);
+}
+
+void SGStripBackgrounds(UIView *view) {
+    if (SGIsGlassPane(view.superview)) return;
+    stripBackgrounds(view);
 }
 
 BOOL SGIsVisibleColor(CGColorRef color) {
@@ -68,7 +188,7 @@ BOOL SGIsLightColor(CGColorRef color) {
     return YES;
 }
 
-// Lighter greys (#1F1F1F placeholders, #292929 cards) and translucent paint stay.
+// Lighter grays (#1F1F1F placeholders, #292929 cards) and translucent paint stay.
 BOOL SGIsBaseSurface(CGColorRef color) {
     if (!color || CFGetTypeID(color) != CGColorGetTypeID() || CGColorGetAlpha(color) < 0.95) return NO;
     const CGFloat *c = CGColorGetComponents(color);
@@ -81,16 +201,4 @@ BOOL SGIsBaseSurface(CGColorRef color) {
 BOOL SGLooksLikeCard(UIView *view, CGColorRef color) {
     CGSize size = view.bounds.size;
     return size.height >= 40 && size.height <= 140 && size.width >= 200 && SGIsVisibleColor(color);
-}
-
-UIView *SGFindIdentifier(UIView *root, NSString *prefix, const void *key) {
-    if (!root || !prefix.length) return nil;
-    UIView *cached = key ? objc_getAssociatedObject(root, key) : nil;
-    if (cached && [cached isDescendantOfView:root]) return cached;
-    __block UIView *found = nil;
-    SGForEachView(root, ^(UIView *v) {
-        if (!found && [v.accessibilityIdentifier hasPrefix:prefix]) found = v;
-    });
-    if (key && found) objc_setAssociatedObject(root, key, found, OBJC_ASSOCIATION_ASSIGN);
-    return found;
 }

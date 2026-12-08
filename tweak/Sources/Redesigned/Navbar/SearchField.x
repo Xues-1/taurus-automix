@@ -82,7 +82,7 @@ static void styleSearchField(UIView *button) {
     button.layer.cornerRadius = size.height / 2;
     button.layer.cornerCurve = kCACornerCurveContinuous;
 
-    UIVisualEffectView *glass = SGGlassAt(button, 0);
+    UIView *glass = SGGlassAt(button, 0);
     if (glass.overrideUserInterfaceStyle != UIUserInterfaceStyleDark) glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     glass.frame = button.bounds;
     SGShapeGlass(glass, size.height / 2, YES);

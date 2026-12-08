@@ -33,7 +33,7 @@ static NSString *placeLine(SGConcert *concert) {
     if (concert.country.length) [parts addObject:concert.country];
     NSString *place = [parts componentsJoinedByString:@", "];
     NSString *time = concert.hasTime ? SGConcertFormat(concert, @"jmm") : nil;
-    if (place.length && time.length) return [NSString stringWithFormat:@"%@ · %@", place, time];
+    if (place.length && time.length) return [NSString stringWithFormat:@"%@ Â· %@", place, time];
     return place.length ? place : time;
 }
 
@@ -204,7 +204,7 @@ static void presentList(NSArray<SGConcert *> *concerts) {
     if (SGRReduceTransparency()) {
         self.backgroundColor = SGRSolidGlassFill();
     } else {
-        UIVisualEffectView *glass = SGGlassFor(self, &kGlassKey);
+        UIView *glass = SGGlassFor(self, &kGlassKey);
         SGShapeGlass(glass, kRadius, NO);
         glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         _glass = glass;

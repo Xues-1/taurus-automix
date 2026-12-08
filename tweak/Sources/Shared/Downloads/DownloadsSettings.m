@@ -22,7 +22,7 @@ static void changed(void) {
     [NSNotificationCenter.defaultCenter postNotificationName:SGDownloadsDidChangeNotification object:nil];
 }
 
-// One check or slot command at a time: the rows show "Working…" and ignore taps until it answers.
+// One check or slot command at a time: the rows show "Workingâ€¦" and ignore taps until it answers.
 static BOOL busy;
 static void setBusy(BOOL on) {
     busy = on;
@@ -99,12 +99,12 @@ static char kCardGlassKey;
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGRect card = CGRectInset(self.bounds, 16, 6);
-    UIVisualEffectView *glass = SGGlassFor(self, &kCardGlassKey);
+    UIView *glass = SGGlassFor(self, &kCardGlassKey);
     glass.frame = card;
     SGShapeGlass(glass, 30, NO);
 
     CGFloat pad = 18, orb = 52;
-    UIVisualEffectView *orbGlass = SGGlassAt(self, 1);
+    UIView *orbGlass = SGGlassAt(self, 1);
     orbGlass.frame = CGRectMake(CGRectGetMinX(card) + pad, CGRectGetMinY(card) + pad, orb, orb);
     SGShapeGlass(orbGlass, orb / 2, YES);
     _icon.frame = orbGlass.frame;
@@ -116,7 +116,7 @@ static char kCardGlassKey;
 
     CGSize state = [_state sizeThatFits:CGSizeMake(200, 30)];
     CGFloat pillW = ceil(state.width) + 16 + 8 + 12, pillH = 30;
-    UIVisualEffectView *pill = SGGlassAt(self, 2);
+    UIView *pill = SGGlassAt(self, 2);
     pill.frame = CGRectMake(CGRectGetMinX(card) + pad, CGRectGetMaxY(card) - pad - pillH, pillW, pillH);
     SGShapeGlass(pill, pillH / 2, YES);
     _dot.frame = CGRectMake(CGRectGetMinX(pill.frame) + 12, CGRectGetMidY(pill.frame) - 4, 8, 8);
@@ -164,7 +164,7 @@ static char kCardGlassKey;
         }];
     };
     if (!diagnostics) return;
-    [self show:@"Updating…"];
+    [self show:@"Updatingâ€¦"];
     fetch();
     // The journal settles a moment after it is asked to refresh.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -270,7 +270,7 @@ static void confirmRelease(NSDictionary *plan, NSArray *devices) {
     for (NSDictionary *device in devices) {
         NSString *cache = device[@"cache_id"] ?: @"";
         [ids addObject:cache];
-        [names addObject:[NSString stringWithFormat:@"%@ · %@", device[@"name"] ?: @"Device", [cache substringToIndex:MIN(cache.length, 8)]]];
+        [names addObject:[NSString stringWithFormat:@"%@ Â· %@", device[@"name"] ?: @"Device", [cache substringToIndex:MIN(cache.length, 8)]]];
     }
     NSString *message = [NSString stringWithFormat:@"Only use this to fix download problems, such as a device-limit error. Do not reset slots if downloads work normally.\n\nDisable offline registration for:\n%@\n\nCached tracks in these copies may become unavailable offline. The device list and free-slot count are verified after each command.", [names componentsJoinedByString:@"\n"]];
     UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"Release offline registrations?" message:message preferredStyle:UIAlertControllerStyleAlert];
@@ -305,11 +305,11 @@ static void manageSlots(void) {
             preferredStyle:UIAlertControllerStyleActionSheet];
         for (NSDictionary *device in devices) {
             NSString *cache = device[@"cache_id"] ?: @"";
-            NSString *name = [NSString stringWithFormat:@"%@ · %@", device[@"name"] ?: @"Device", [cache substringToIndex:MIN(cache.length, 8)]];
+            NSString *name = [NSString stringWithFormat:@"%@ Â· %@", device[@"name"] ?: @"Device", [cache substringToIndex:MIN(cache.length, 8)]];
             [sheet addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) { confirmRelease(plan, @[device]); }]];
         }
         if (devices.count > 1)
-            [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"Release all %lu registrations…", (unsigned long)devices.count]
+            [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"Release all %lu registrationsâ€¦", (unsigned long)devices.count]
                                                       style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) { confirmRelease(plan, devices); }]];
         [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
         sheet.popoverPresentationController.sourceView = top.view;
@@ -338,7 +338,7 @@ static void requestModeTapped(void) {
     [SGTopController() presentViewController:choice animated:YES completion:nil];
 }
 
-static NSString *workingOr(NSString *(^value)(void)) { return busy ? @"Working…" : value(); }
+static NSString *workingOr(NSString *(^value)(void)) { return busy ? @"Workingâ€¦" : value(); }
 
 UIViewController *SGDownloadsSettingsPage(void) {
     if (!SGDownloadsAvailable()) {
@@ -372,10 +372,10 @@ UIViewController *SGDownloadsSettingsPage(void) {
         return workingOr(^NSString * { return configured < 0 ? @"?" : configured == 0 ? @"0" : @"1"; });
     }, ^{ if (!busy) requestModeTapped(); }), @"arrow.triangle.2.circlepath", nil);
     mode.refreshOn = SGDownloadsDidChangeNotification;
-    SGModRow *quotas = symbolRow(SGStatActionRow(@"Refresh quotas and licenses", @"Read only · nothing is reset", ^NSString * { return busy ? @"Working…" : @""; }, ^{ refreshQuotas(); }),
+    SGModRow *quotas = symbolRow(SGStatActionRow(@"Refresh quotas and licenses", @"Read only Â· nothing is reset", ^NSString * { return busy ? @"Workingâ€¦" : @""; }, ^{ refreshQuotas(); }),
                                  @"arrow.clockwise", nil);
     quotas.refreshOn = SGDownloadsDidChangeNotification;
-    SGModRow *slots = symbolRow(SGActionRow(@"Manage offline device slots", @"Troubleshooting only · may disable old copies' offline access", ^{ manageSlots(); }),
+    SGModRow *slots = symbolRow(SGActionRow(@"Manage offline device slots", @"Troubleshooting only Â· may disable old copies' offline access", ^{ manageSlots(); }),
                                 @"externaldrive.badge.person.crop", UIColor.systemOrangeColor);
     SGModRow *enable = symbolRow(SGActionRow(@"Enable offline listening on this copy", @"Uses one available device-license slot", ^{ enableOffline(); }),
                                  @"iphone.badge.play", nil);

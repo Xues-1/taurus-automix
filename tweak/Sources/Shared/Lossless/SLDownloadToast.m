@@ -77,7 +77,7 @@ static char kGlassKey;
     [super layoutSubviews];
     CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
     CGFloat textX = kPad + kCover + kPad, textW = [self textWidthFor:width];
-    UIVisualEffectView *glass = SGGlassFor(self, &kGlassKey);
+    UIView *glass = SGGlassFor(self, &kGlassKey);
     glass.frame = self.bounds;
     SGShapeGlass(glass, 26, NO);
     self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.bounds cornerRadius:26].CGPath;
@@ -136,8 +136,8 @@ static NSString *slDuration(double seconds) {
     _window = window;
     _smoothedETA = -1;
     _view = [[SLToastView alloc] initWithFrame:CGRectZero];
-    _view.title.text = artist.length ? [NSString stringWithFormat:@"%@ · %@", title, artist] : title;
-    _view.status.text = @"Searching Soulseek…";
+    _view.title.text = artist.length ? [NSString stringWithFormat:@"%@ Â· %@", title, artist] : title;
+    _view.status.text = @"Searching Soulseekâ€¦";
     _view.bar.hidden = YES;
     [_view.close addTarget:self action:@selector(cancel) forControlEvents:UIControlEventTouchUpInside];
     [_view addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped)]];
@@ -180,12 +180,12 @@ static NSString *slDuration(double seconds) {
     if (_finished || _gone || !_view) return;
     switch (phase) {
         case SLProgressSearching:
-            _view.status.text = @"Searching Soulseek…";
+            _view.status.text = @"Searching Soulseekâ€¦";
             _view.bar.hidden = YES;
             _transferStart = 0;
             break;
         case SLProgressQueued:
-            _view.status.text = source.length ? [@"Waiting for the peer · " stringByAppendingString:source] : @"Waiting for the peer…";
+            _view.status.text = source.length ? [@"Waiting for the peer Â· " stringByAppendingString:source] : @"Waiting for the peerâ€¦";
             _view.bar.hidden = YES;
             _transferStart = 0;
             _smoothedETA = -1;
@@ -198,13 +198,13 @@ static NSString *slDuration(double seconds) {
             double done = fraction - _startFraction, elapsed = now - _transferStart;
             NSString *percent = [NSString stringWithFormat:@"%.0f%%", fraction * 100];
             if (fraction >= 0.999) {
-                _view.status.text = @"Finishing…";
+                _view.status.text = @"Finishingâ€¦";
             } else if (elapsed >= 1.5 && done > 0.005) {
                 double eta = (1 - fraction) / (done / elapsed);                        // seconds at the speed so far
                 _smoothedETA = _smoothedETA < 0 ? eta : 0.7 * _smoothedETA + 0.3 * eta;   // steady, not jumpy
-                _view.status.text = [NSString stringWithFormat:@"Downloading %@ · %@ left", percent, slDuration(_smoothedETA)];
+                _view.status.text = [NSString stringWithFormat:@"Downloading %@ Â· %@ left", percent, slDuration(_smoothedETA)];
             } else {
-                _view.status.text = [NSString stringWithFormat:@"Downloading %@ · working out the time left…", percent];
+                _view.status.text = [NSString stringWithFormat:@"Downloading %@ Â· working out the time leftâ€¦", percent];
             }
             break;
         }

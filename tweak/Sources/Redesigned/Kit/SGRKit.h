@@ -31,6 +31,7 @@
 #import "SGRDownload.h"
 #import "SGRHeaderInfo.h"
 #import "SGRRestyle.h"
+#import "SGRBackdropInk.h"
 #import "SGRBridges.h"
 #import "SGRReveal.h"
 #import "SGRRepaint.h"

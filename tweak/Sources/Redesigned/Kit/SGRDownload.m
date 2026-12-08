@@ -2,19 +2,14 @@
 #import <objc/runtime.h>
 #import "Core/SGCore.h"
 #import "SGRDownload.h"
+#import "SGRRestyle.h"
 #import "SGRTokens.h"
 
 #pragma mark - reading Spotify's button
 
 static NSString *const kIdentifierPrefix = @"DownloadButton.Granular.";
-
-static UIView *identifiedIn(UIView *source, NSString *prefix) {
-    __block UIView *found = nil;
-    SGForEachView(source, ^(UIView *v) {
-        if (!found && [v.accessibilityIdentifier hasPrefix:prefix]) found = v;
-    });
-    return found;
-}
+// The plain button the songs liked by one artist have, whose identifier says nothing of the state.
+static NSString *const kPlainIdentifier = @"Components.UI.DownloadButton";
 
 // The Encore object behind the button: the target of the button's own action (-performAction).
 static id ownerOf(UIView *button, NSString *kind) {
@@ -25,6 +20,8 @@ static id ownerOf(UIView *button, NSString *kind) {
     return nil;
 }
 
+// `length` bytes of the stored property `name`, NULL when the class has no such property or it would reach
+// past the end of the instance.
 static const uint8_t *propertyBytes(id object, const char *name, size_t length) {
     if (!object) return NULL;
     Class cls = object_getClass(object);
@@ -47,19 +44,40 @@ static BOOL stateFromIdentifier(NSString *identifier, SGRDownloadState *state) {
 }
 
 BOOL SGRReadDownload(UIView *source, SGRDownloadState *state, CGFloat *progress) {
-    UIView *button = source ? identifiedIn(source, kIdentifierPrefix) : nil;
+    // Either button in one walk, since every mirror button of a row asks (shuffle, Play, Add, ⋯). The plain one's
+    // owner keeps its state in `currentStatus`, with cases of its own (none, waiting, downloading, downloaded;
+    // device log on a Premium account, 2026-10-15). It keeps no progress while it downloads, so the ring turns, as
+    // it does while waiting. A value outside the cases leaves the arrow.
+    __block UIView *button = nil;
+    __block BOOL plain = NO;
+    if (source) SGForEachView(source, ^(UIView *v) {
+        if (button) return;
+        NSString *identifier = v.accessibilityIdentifier;
+        if ([identifier hasPrefix:kIdentifierPrefix]) button = v;
+        else if ([identifier hasPrefix:kPlainIdentifier]) {
+            button = v;
+            plain = YES;
+        }
+    });
     if (!button) return NO;
     SGRDownloadState said = SGRDownloadNone;
-    BOOL named = stateFromIdentifier(button.accessibilityIdentifier, &said);
+    BOOL named = !plain && stateFromIdentifier(button.accessibilityIdentifier, &said);
 
-    id owner = ownerOf(button, @"GranularDownloadButton");
-    const uint8_t *current = propertyBytes(owner, "currentState", 1);
-    const uint8_t *stored = propertyBytes(owner, "progress", 9);
-    BOOL modelled = current && *current <= 5;
+    // What the button draws from. Its state is a Swift enum without payloads, one byte, its cases numbered
+    // in the order they are declared; its progress an optional 8 byte number, the value then a byte that is
+    // 1 when there is none. The identifier says the same state in words, and is what counts when the model
+    // cannot be read.
+    id owner = ownerOf(button, plain ? @"DownloadButton" : @"GranularDownloadButton");
+    const uint8_t *current = propertyBytes(owner, plain ? "currentStatus" : "currentState", 1);
+    const uint8_t *stored = plain ? NULL : propertyBytes(owner, "progress", 9);
+    BOOL modelled = current && *current <= (plain ? 3 : 5);
     static const SGRDownloadState fromModel[] = {
         SGRDownloadNone, SGRDownloadWaiting, SGRDownloadDownloading, SGRDownloadWaiting, SGRDownloadDownloaded, SGRDownloadError,
     };
-    SGRDownloadState modelState = modelled ? fromModel[*current] : SGRDownloadNone;
+    static const SGRDownloadState fromPlainModel[] = {
+        SGRDownloadNone, SGRDownloadWaiting, SGRDownloadDownloading, SGRDownloadDownloaded,
+    };
+    SGRDownloadState modelState = modelled ? (plain ? fromPlainModel : fromModel)[*current] : SGRDownloadNone;
     SGRDownloadState result = modelled ? modelState : said;
     if (!modelled && !named) return NO;
 
@@ -76,10 +94,8 @@ BOOL SGRReadDownload(UIView *source, SGRDownloadState *state, CGFloat *progress)
 
     // Said once for each combination read, so the first device run shows which of the two signals moved.
     static NSMutableSet<NSString *> *logged;
-    if (!logged) logged = [NSMutableSet set];
     NSString *mark = [NSString stringWithFormat:@"%@ %d %d", button.accessibilityIdentifier, current ? *current : -1, stored != NULL];
-    if (![logged containsObject:mark]) {
-        [logged addObject:mark];
+    if (SGLogFirst(&logged, mark)) {
         SGLog(@"redesign kit: download %@, model %@ state %d progress %@, label \"%@\" value \"%@\"",
               button.accessibilityIdentifier, owner ? NSStringFromClass(object_getClass(owner)) : @"missing",
               current ? *current : -1, stored ? (stored[8] == 0 ? @"set" : @"none") : @"unreadable",
@@ -87,9 +103,7 @@ BOOL SGRReadDownload(UIView *source, SGRDownloadState *state, CGFloat *progress)
     }
     if (modelled && named && modelState != said && !(modelState == SGRDownloadWaiting && said == SGRDownloadDownloading)) {
         static NSMutableSet<NSString *> *disagreed;
-        if (!disagreed) disagreed = [NSMutableSet set];
-        if (![disagreed containsObject:mark]) {
-            [disagreed addObject:mark];
+        if (SGLogFirst(&disagreed, mark)) {
             SGLog(@"redesign kit: download model says %d where the identifier says %@, the model wins", *current,
                   button.accessibilityIdentifier);
         }
@@ -100,7 +114,7 @@ BOOL SGRReadDownload(UIView *source, SGRDownloadState *state, CGFloat *progress)
 }
 
 BOOL SGRReadAddTo(UIView *source, BOOL *added) {
-    UIView *button = source ? identifiedIn(source, @"Components.UI.AddToButton") : nil;
+    UIView *button = SGRFindByIdentifier(source, @"Components.UI.AddToButton*", NULL);
     if (!button) return NO;
     // A Swift enum without payloads, one byte: notAdded, added.
     const uint8_t *status = propertyBytes(ownerOf(button, @"AddToButton"), "currentStatus", 1);
@@ -136,7 +150,7 @@ static UIImage *symbolFor(SGRDownloadState state) {
     return [[UIImage systemImageNamed:name withConfiguration:config] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 }
 
-// Downloaded is the one state that is "on", so it takes the accent colour, as shuffle does while it is on.
+// Downloaded is the one state that is "on", so it takes the accent color, as shuffle does while it is on.
 static UIColor *tintFor(SGRDownloadState state) {
     return state == SGRDownloadDownloaded ? SGRAccent() : SGRPrimary();
 }
@@ -212,6 +226,8 @@ static UIColor *tintFor(SGRDownloadState state) {
 
 - (void)didMoveToWindow {
     [super didMoveToWindow];
+    // Core Animation drops a repeating animation when the layer leaves the window; the turning ring is put
+    // back on the way in.
     if (self.window && _showsState && _state == SGRDownloadWaiting) [self sgr_setProgress:-1 animated:NO];
 }
 
@@ -257,37 +273,35 @@ static UIColor *tintFor(SGRDownloadState state) {
     _state = state;
     _showsState = YES;
     NSUInteger generation = ++_generation;
+    [_arc removeAnimationForKey:@"sgr.close"];
 
-    if (!animated) {
+    // A same-kind state can supersede a ring/symbol swap that has not finished (or even started).
+    // Its logical predecessor does not tell us which shape is visible yet.
+    if (!animated || ring == wasRing) {
+        [_ring.layer removeAllAnimations];
+        [_symbol.layer removeAllAnimations];
         _ring.hidden = !ring;
         _symbol.hidden = ring;
         _ring.alpha = _symbol.alpha = 1;
         _ring.transform = _symbol.transform = CGAffineTransformIdentity;
-        if (ring) [self sgr_setProgress:state == SGRDownloadDownloading ? progress : -1 animated:NO];
+        if (ring) [self sgr_setProgress:state == SGRDownloadDownloading ? progress : -1 animated:animated];
         else {
-            _symbol.image = symbolFor(state);
-            _symbol.tintColor = tintFor(state);
+            [_arc removeAllAnimations];
+            UIImage *image = symbolFor(state);
+            if (@available(iOS 17.0, *)) {
+                if (animated && !SGRReduceMotion()) [_symbol setSymbolImage:image withContentTransition:[NSSymbolReplaceContentTransition replaceDownUpTransition]];
+                else _symbol.image = image;
+            } else {
+                _symbol.image = image;
+            }
+            if (animated) SGRAnimate(SGRMotionFade, ^{ self->_symbol.tintColor = tintFor(state); }, nil);
+            else _symbol.tintColor = tintFor(state);
         }
         return;
     }
 
-    if (!ring && !wasRing) {
-        UIImage *image = symbolFor(state);
-        if (@available(iOS 17.0, *)) {
-            if (!SGRReduceMotion()) [_symbol setSymbolImage:image withContentTransition:[NSSymbolReplaceContentTransition replaceDownUpTransition]];
-            else _symbol.image = image;
-        } else {
-            _symbol.image = image;
-        }
-        SGRAnimate(SGRMotionFade, ^{ self->_symbol.tintColor = tintFor(state); }, nil);
-        return;
-    }
-    // Waiting to downloading and back: the ring stays, only what it shows changes.
-    if (ring && wasRing) {
-        [self sgr_setProgress:state == SGRDownloadDownloading ? progress : -1 animated:YES];
-        return;
-    }
-
+    // One shape for the other: the old one shrinks away as the new one grows in with a little bounce. A
+    // download that ends closes its ring first, so the last moment of it is seen before the arrow lands.
     UIView *outgoing = wasRing ? _ring : _symbol, *incoming = ring ? _ring : _symbol;
     BOOL closeRing = wasRing && state == SGRDownloadDownloaded;
     if (closeRing) [self sgr_closeRing];

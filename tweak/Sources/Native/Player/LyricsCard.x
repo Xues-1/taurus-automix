@@ -25,7 +25,7 @@ static UIView *cellAround(UIView *view) {
     if (!cell || cell.bounds.size.height < 40) return;
     sg_lyricsCardRoot = cell;
     SGStripBackgrounds(cell);
-    UIVisualEffectView *glass = SGGlassFor(cell, &kCardGlassKey);
+    UIView *glass = SGGlassFor(cell, &kCardGlassKey);
     if (glass.overrideUserInterfaceStyle != UIUserInterfaceStyleDark) glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     glass.frame = cell.bounds;
     glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
