@@ -1,4 +1,4 @@
-﻿#import <TargetConditionals.h>
+#import <TargetConditionals.h>
 #if defined(SG_MEDIA_CLOCK) && TARGET_OS_SIMULATOR && !defined(SG_WALL_CLOCK)
 #define SG_WALL_CLOCK SGHarnessWallTime
 #endif
