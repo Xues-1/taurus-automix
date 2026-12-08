@@ -170,7 +170,8 @@ __attribute__((constructor)) static void SGRadioModesInstall(void) {
             NSArray *evidence = commandReasons(value, object(value, stateSelector));
             NSInteger previous = sg_radioCommand;
             // Reason sets remain intact, including when Spotify copies its state.
-            sg_radioCommand = evidence && SGRadioModeReasonsOnly(evidence[mode]) ? mode : -1;
+            BOOL allowEmptyShuffle = (mode == 0 && [evidence[mode] isKindOfClass:NSSet.class] && ![evidence[mode] count]);
+            sg_radioCommand = (evidence && (SGRadioModeReasonsOnly(evidence[mode]) || allowEmptyShuffle)) ? mode : -1;
             @try { return sendCommand(value, commandSelector, on); }
             @finally { sg_radioCommand = previous; }
         });
@@ -208,6 +209,7 @@ __attribute__((constructor)) static void SGRadioModesInstall(void) {
                 if (!object(changes, NSSelectorFromString(names[i]))) continue;
                 id reasons = evidence[i];
                 if (SGRadioModeReasonsOnly(reasons)) needed = YES;
+                else if (i == 0 && [reasons isKindOfClass:NSSet.class] && ![reasons count]) needed = YES;
                 else if (![reasons isKindOfClass:NSSet.class] || [reasons count]) allowed = NO;
             }
             if (allowed && needed) sg_radioCommand = 3;

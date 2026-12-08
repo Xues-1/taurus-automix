@@ -35,7 +35,11 @@ CGRect SGRNowPlayingCardFrameIn(UIView *host, CGFloat *radius) {
     return [host convertRect:glass.bounds fromView:glass];
 }
 
+static CGRect dockedMiniCoverFrameIn(UIView *host);
+
 CGRect SGRNowPlayingArtworkFrameIn(UIView *host) {
+    CGRect docked = dockedMiniCoverFrameIn(host);
+    if (!CGRectIsNull(docked)) return docked;
     UIView *artwork = sg_cardArtwork;
     if (!artwork.window || !host) return CGRectNull;
     return [host convertRect:artwork.bounds fromView:artwork];
@@ -192,6 +196,17 @@ static UIImage *customCardCover(void) {
     return path.length ? [UIImage imageWithContentsOfFile:path] : nil;
 }
 
+static BOOL isOrInsideControlOrLabel(UIView *view, UIView *card) {
+    for (UIView *u = view; u && u != card; u = u.superview) {
+        if ([u isKindOfClass:UIControl.class] || [u isKindOfClass:UILabel.class]) return YES;
+    }
+    __block BOOL has = NO;
+    SGForEachView(view, ^(UIView *sub) {
+        if ([sub isKindOfClass:UIControl.class] || [sub isKindOfClass:UILabel.class]) has = YES;
+    });
+    return has;
+}
+
 static void restyleCardContent(UIView *card) {
     if (!card || !SGIsInside(card, sgr_nowPlayingRoot)) return;
     sg_cardContent = card;
@@ -238,10 +253,17 @@ static void restyleCardContent(UIView *card) {
             }
         });
     }
+    __block UIView *bestArtwork = nil;
+    __block CGFloat bestLead = CGFLOAT_MAX;
+    __block BOOL bestHasImage = NO;
+    BOOL rtl = card.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat cardWidth = card.bounds.size.width;
     SGForEachView(card, ^(UIView *v) {
         CGSize size = v.bounds.size;
         BOOL square = size.width >= 36 && size.width <= 48 && fabs(size.width - size.height) < 1;
-        if (!square || v.layer.cornerRadius <= 0) return;
+        if (!square || v.layer.cornerRadius <= 0 || isOrInsideControlOrLabel(v, card)) return;
+        CGFloat midX = CGRectGetMidX([v convertRect:v.bounds toView:card]);
+        if (cardWidth > 0 && (rtl ? (midX < cardWidth * 0.5) : (midX > cardWidth * 0.5))) return;
         CGFloat radius = SGFlag(SGRKeyNowPlayingRoundedArtwork, NO) ? MIN(9, size.width * 0.22) : size.width / 2;
         UIView *outer = v;
         for (UIView *u = v; u && u != card && CGSizeEqualToSize(u.bounds.size, size); u = u.superview) {
@@ -249,8 +271,16 @@ static void restyleCardContent(UIView *card) {
             u.clipsToBounds = YES;
             outer = u;
         }
-        sg_cardArtwork = outer;
+        __block BOOL hasImage = [outer isKindOfClass:UIImageView.class];
+        if (!hasImage) SGForEachView(outer, ^(UIView *sub) { if ([sub isKindOfClass:UIImageView.class]) hasImage = YES; });
+        CGFloat lead = rtl ? (cardWidth - midX) : midX;
+        if (!bestArtwork || (hasImage && !bestHasImage) || (hasImage == bestHasImage && lead < bestLead)) {
+            bestArtwork = outer;
+            bestLead = lead;
+            bestHasImage = hasImage;
+        }
     });
+    if (bestArtwork) sg_cardArtwork = bestArtwork;
     ensureMiniProgress(card);
 }
 
@@ -424,6 +454,11 @@ static const CGFloat kMarqueeSpeed = 32, kMarqueePause = 1.4, kMarqueeFade = 18;
 
 static SGRMiniPlayer *sg_mini;
 static void refreshMini(void);
+
+static CGRect dockedMiniCoverFrameIn(UIView *host) {
+    if (!sg_docked || !sg_mini.window || sg_mini.alpha <= 0.5 || !sg_mini.cover.window || !host) return CGRectNull;
+    return [host convertRect:sg_mini.cover.bounds fromView:sg_mini.cover];
+}
 
 static SGRMiniPlayer *miniPlayer(void) {
     if (!sg_mini) {

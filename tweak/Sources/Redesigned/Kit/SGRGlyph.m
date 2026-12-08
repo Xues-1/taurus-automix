@@ -30,14 +30,17 @@ static const CGFloat kMinTouch = 44, kPressAlpha = 0.5, kPressScale = 0.9, kDisa
     if (!symbol || [symbol isEqualToString:_symbol]) return;
     _symbol = [symbol copy];
     UIImage *image = [UIImage systemImageNamed:symbol];
-    if (@available(iOS 17.0, *)) {
-        if (animated && image && self.window && !SGRReduceMotion()) {
-            // Twice UIKit's pace: a control's glyph answers a tap, and the default replace lingers.
-            [self setSymbolImage:image withContentTransition:[NSSymbolReplaceContentTransition transition] options:[NSSymbolEffectOptions optionsWithSpeed:2]];
-            return;
-        }
+    if (animated && image && self.window && !SGRReduceMotion()) {
+        [UIView transitionWithView:self duration:0.14
+                           options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionBeginFromCurrentState
+                        animations:^{ self.image = image; }
+                        completion:nil];
+    } else {
+        self.image = image;
     }
-    self.image = image;
+    [self sizeToFit];
+    if (self.superview) self.center = CGPointMake(CGRectGetMidX(self.superview.bounds), CGRectGetMidY(self.superview.bounds));
+    [self setNeedsDisplay];
 }
 
 @end

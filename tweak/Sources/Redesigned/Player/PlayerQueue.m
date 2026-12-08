@@ -2987,8 +2987,10 @@ static BOOL mixToggleActive(void) {
     _shuffle = [[SGRQueueToggle alloc] initWithSymbol:@"shuffle" title:SGL(@"settings.player.ipad.shuffle", @"Shuffle")];
     _shuffle.onTap = ^{
         SPTPlayerState *state = SGPlayerState();
-        id<SPTPlayer> player = (id<SPTPlayer>)SGPlayer();
-        if ([player respondsToSelector:@selector(setShufflingContext:)]) [player setShufflingContext:!state.options.shufflingContext];
+        id<SPTPlayer> player = (id<SPTPlayer>)(SGPublishedPlayer() ?: SGPlayer());
+        BOOL next = !state.options.shufflingContext;
+        SGLog(@"redesign queue: setShufflingContext:%d via %@", next, NSStringFromClass([player class]));
+        if ([player respondsToSelector:@selector(setShufflingContext:)]) [player setShufflingContext:next];
     };
     _repeat = [[SGRQueueToggle alloc] initWithSymbol:@"repeat" title:SGL(@"settings.player.ipad.repeat", @"Repeat")];
     _repeat.onTap = ^{

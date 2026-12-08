@@ -44,7 +44,7 @@ static BOOL sg_hasKnownPaused;
 static __weak UIView *sg_controlsHost;
 
 static id<SPTPlayer> activePlayer(void) {
-    return (id<SPTPlayer>)(SGPlayer() ?: SGPublishedPlayer());
+    return (id<SPTPlayer>)(SGPublishedPlayer() ?: SGPlayer());
 }
 
 void SGRPlayerVanish(UIView *view) {
@@ -129,6 +129,12 @@ static void refreshPlayGlyph(BOOL animated) {
         SGRGlyphView *glyph = objc_getAssociatedObject(play, &kGlyphKey);
         UIButton *button = objc_getAssociatedObject(play, &kPlayButtonKey);
         if (!glyph) continue;
+        if (button) {
+            for (UIView *sub in button.subviews) {
+                if ([sub isKindOfClass:UIImageView.class] && sub != glyph && CGSizeEqualToSize(sub.bounds.size, button.bounds.size)) SGRSuppress(sub);
+            }
+            keepOnTop(glyph, button);
+        }
         glyph.alpha = (button && spinnerShowing(button)) ? 0 : 1;
         [glyph setSymbol:symbolFor(paused) animated:animated];
     }
