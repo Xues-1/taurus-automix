@@ -223,7 +223,8 @@ static void fetchPicture(NSString *key, NSURL *url, NSUInteger attempt) {
 static BOOL publishLocalCover(void) {
     if (![wanted.source hasPrefix:@"track:"]) return NO;
     BOOL isMetadata = NO;
-    UIImage *cover = SGLocalFileFallbackCover(SGPlayerState().track, &isMetadata);
+    UIImage *cover = SGLocalFileFallbackCover(SGPlayerState().track);
+    (void)isMetadata;
     if (!cover) return NO;
     SGRArtworkQuality quality = isMetadata ? SGRArtworkQualityExact : SGRArtworkQualityLow;
     publish(cover, wanted.source, quality);
@@ -327,10 +328,12 @@ static void publishBarArtwork(void) {
 %hook UIImageView
 - (void)setImage:(UIImage *)image {
     %orig;
+#if SGR_HAS_ANIMATED_COVERS
     if (SGFlag(SGRKeyAnimatedCoversEverywhere, NO)) {
         if (NSThread.isMainThread) [SGRExtraCovers() imageChanged:self];
         else dispatch_async(dispatch_get_main_queue(), ^{ [SGRExtraCovers() imageChanged:self]; });
     }
+#endif
     if (NSThread.isMainThread && self == sg_barCover) SGRSetNowPlayingArtwork(self.image, nil, SGRArtworkQualityLow);
 }
 %end
