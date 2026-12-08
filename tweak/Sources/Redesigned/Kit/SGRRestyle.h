@@ -36,3 +36,4 @@ void SGRClearCellPaint(UIView *cell);
 void SGRActivate(UIView *source);
 
 BOOL SGRFire(UIControl *control);
+BOOL SGRIsTrackContent(UIView *content);

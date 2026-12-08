@@ -304,6 +304,10 @@ SGRShadowPlate *SGRShadowPlateIn(UIView *host, const void *key) {
     return plate;
 }
 
+BOOL SGRIsTrackContent(UIView *content) {
+    return SGClassNamed(object_getClass(content), @"RetrievalListStructuredData");
+}
+
 #pragma mark - Spotify's controls and pages
 
 static const CGFloat kPaintedShare = 0.75;
