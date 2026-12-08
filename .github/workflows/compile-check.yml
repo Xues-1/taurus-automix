@@ -1,0 +1,62 @@
+name: Fast Compile Check (make -k)
+
+on:
+  workflow_dispatch:
+
+env:
+  THEOS: ${{ github.workspace }}/theos
+
+jobs:
+  compile-check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/checkout@v5
+        with:
+          repository: theos/theos
+          path: theos
+          submodules: recursive
+
+      - name: Install build tools
+        run: brew install make dpkg ldid
+
+      - name: Check layer isolation
+        run: bash scripts/check-layers.sh tweak/Sources
+
+      - name: Check for UTF-8 BOM in tweak/Sources
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          root = pathlib.Path("tweak/Sources")
+          exts = {".h", ".m", ".mm", ".x", ".swift"}
+          bad = [str(p) for p in sorted(root.rglob("*")) if p.suffix in exts and p.read_bytes().startswith(b"\xef\xbb\xbf")]
+          if bad:
+              print("::error::UTF-8 BOM detected in source files:\n" + "\n".join(bad))
+              sys.exit(1)
+          print("Zero UTF-8 BOMs found.")
+          PY
+
+      - name: Stub generated SGFlagList.m for IPA-less link check
+        run: |
+          if [ ! -f tweak/Sources/Shared/Flags/SGFlagList.m ]; then
+            cat <<'EOF' > tweak/Sources/Shared/Flags/SGFlagList.m
+          #import "Flags.h"
+          const SGFlagDef SGFlagTable[] = {
+              {"", SGFlagUnknown, 0, 0, 0},
+          };
+          const NSUInteger SGFlagCount = 0;
+          EOF
+          fi
+
+      - name: Compile and link tweak (keep-going)
+        run: |
+          if ! xcrun -sdk iphoneos --find clang >/dev/null 2>&1; then
+            export TARGET_CC=clang TARGET_CXX=clang++ TARGET_LD=clang++ \
+                   TARGET_STRIP=strip TARGET_LIPO=lipo TARGET_CODESIGN_ALLOCATE=codesign_allocate TARGET_LIBTOOL=libtool
+          fi
+          env -u MAKELEVEL gmake -C tweak -k
