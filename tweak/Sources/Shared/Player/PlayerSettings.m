@@ -17,11 +17,9 @@ SGModSection *SGDJSettingsSection(void) {
     SGModRow *action = SGChoiceRow(SGL(@"settings.dj.action", @"Next DJ Set action"),
         SGL(@"settings.dj.action_detail", @"Choose what the queue button does"), SGKeyDJQueueSetMode,
         modes, SGDJQueueSetModeSkip);
-    SGSearchKeywords(action, [modes componentsJoinedByString:@" "]);
     action.visible = ^BOOL { return SGEnabled(SGKeyDJQueue) && SGEnabled(SGKeyDJQueuePickButton); };
     action.choiceNotes = @[SGL(@"settings.dj.skip_note", @"Start the next segment without sending a request."),
         SGL(@"settings.dj.request_note", @"Ask DJ for a new mix based on your taste. The request is sent in English.")];
-    SGSearchKeywords(queue, SGL(@"settings.dj.keywords", @"AI DJ reorder remove upcoming tracks"));
     return SGNotedSection(SGL(@"settings.dj.section", @"DJ"), @[queue, button, action],
         SGL(@"settings.dj.footer", @"Reorder or remove tracks on Spotify's DJ queue page. Restart after changing DJ queue. The button and its action update immediately."));
 }

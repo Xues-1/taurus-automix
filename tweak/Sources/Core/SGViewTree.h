@@ -6,6 +6,7 @@ CGRect SGFrameIn(UIView *view, UIView *target);
 // Whether `view` sits under `root`, stopping at a visual effect view on the way up.
 BOOL SGIsInside(UIView *view, UIView *root);
 UIStackView *SGRowIn(UIView *host);
+UIView *SGFindIdentifier(UIView *root, NSString *prefix, const void *key);
 // Whether any view under `root` has `marker` in its class name.
 BOOL SGHasClass(UIView *root, NSString *marker);
 

@@ -29,6 +29,7 @@ static inline UIImage *SGRExplicitBadgeImage(SGRExplicitBadgeStyle style, CGFloa
 }
 
 #define SGRKeyAccent @"spotifyglass.redesign.accent"   // 0xRRGGBB
+extern NSNotificationName const SGRAccentDidChangeNotification;
 
 UIColor *SGRAccentColor(void);   // nil while Spotify's own green is kept
 NSString *SGRAccentLabel(void);  // "#RRGGBB", or the name of Spotify's own

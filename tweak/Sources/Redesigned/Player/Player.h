@@ -62,10 +62,14 @@ void SGRPlayerLyricsChanged(void);
 
 // Queue style in the redesigned player: Spotify's own sheet, or Apple Music's embedded queue page with the 4-toggle strip.
 #define SGRKeyPlayerQueueStyle @"spotifyglass.redesign.player.queueStyle"
+#define SGRKeyPlayerQueueHistory @"spotifyglass.redesign.player.queueHistory"
+static const CGFloat SGRPlayerSideMargin = 32;
 typedef NS_ENUM(NSInteger, SGRPlayerQueueStyleKind) { SGRPlayerQueueStyleSpotify, SGRPlayerQueueStyleMusic };
 SGRPlayerQueueStyleKind SGRPlayerQueueStyle(void);
 void SGRPlayerToggleQueuePage(void);
 BOOL SGRPlayerQueueShown(void);
+extern NSNotificationName const SGRPlayerVisibilityDidChangeNotification;
+static inline CGRect SGRSettledPlayerRect(UIWindow *window) { return CGRectNull; }
 #define SGRKeyLyricsAutoHide @"spotifyglass.redesign.lyrics.autoHide"
 #define SGRKeyLyricsLandscapeAutoHide @"spotifyglass.redesign.lyrics.landscapeAutoHide"
 #define SGRKeyPlayerAllowAutoLock @"spotifyglass.redesign.player.allowAutoLock"

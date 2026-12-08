@@ -9,6 +9,7 @@
 @property (nonatomic, readonly) NSString *provider;
 // Every credited artist: artist_uri and artist_name, then artist_uri:1, artist_name:1 and on.
 @property (nonatomic, readonly) NSDictionary<NSString *, NSString *> *metadata;
+@property (nonatomic, readonly, copy) NSString *UID;
 @end
 
 @interface SPTPlayerOptions : NSObject
@@ -36,6 +37,7 @@
 // Seconds. position runs on from positionAsOfTimestamp by the time elapsed since the state was made.
 @property (nonatomic, readonly) double position;
 @property (nonatomic, readonly) double positionAsOfTimestamp;
+@property (nonatomic, readonly) NSDate *timestamp;
 // The track's length, in the same unit as position.
 @property (nonatomic, readonly) double duration;
 // How fast position advances, 1 at normal speed; SpeedPitch adjusts it by the mod's own speed (Shared/Player/SpeedPitch.x).

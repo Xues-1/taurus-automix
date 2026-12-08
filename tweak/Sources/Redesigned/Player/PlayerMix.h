@@ -13,6 +13,7 @@
 // UI and playback reconciliation run on main. Command hooks capture their epoch on the caller's thread.
 #import <UIKit/UIKit.h>
 #import "Shared/AutoMix/AutoMix.h"
+#import "Shared/AutoMix/SGTransitionFacts.h"
 #import "Shared/Player/PlayerState.h"
 
 // Whether `track` is the facts' song `uri`: the same URI and, where both carry one, the same queue UID.

@@ -32,6 +32,8 @@ static NSString *const SGAlbumCoverChanged = @"SGAlbumCoverChanged";
 static NSString *const SGAlbumCoverChangeKindKey = @"kind";
 static NSString *const SGAlbumCoverChangeKeys = @"keys";
 static inline BOOL SGAlbumCoverHasStills(void) { return NO; }
+static inline BOOL SGRArtworkAppIsActive(void) { return UIApplication.sharedApplication.applicationState == UIApplicationStateActive; }
+static inline id SGRExtraCovers(void) { return nil; }
 
 static const NSUInteger kMaxRows = 50;
 static const NSUInteger kHistoryRows = 10;
@@ -228,9 +230,9 @@ static NSString *blendInto(SPTPlayerTrack *next) {
     if (!SGRMixShowsQueue() || !facts || !SGRMixTrackIs(SGPlayerState().track, facts.fromURI, facts.fromUID)
         || !SGRMixTrackIs(next, facts.toURI, facts.toUID)) return nil;
     if (facts.kind == SGTransitionKindSpotifyAutomix) return SGL(@"settings.player.queue.blend.spotify", @"Spotify AutoMix");
-    SGTransitionSettings settings;
-    if (facts.kind != SGTransitionKindCrossfade || !SGTransitionSettingsRead(&settings)) return nil;
-    return [NSString stringWithFormat:SGL(@"settings.player.queue.blend.crossfade", @"Crossfade, %ld s"), lround(settings.milliseconds / 1000.0)];
+    if (facts.kind == SGTransitionKindEchoOut) return @"Echo-Out";
+    if (facts.kind != SGTransitionKindCrossfade) return nil;
+    return [NSString stringWithFormat:SGL(@"settings.player.queue.blend.crossfade", @"Crossfade, %ld s"), (long)SGAutoMixBlendSeconds()];
 }
 
 // The line over the first row: the merge glyph and the blend's name, read out as the name.
@@ -2999,7 +3001,7 @@ static BOOL mixToggleActive(void) {
         SGSetEnabled(SGKeyAutoMix, on);
         SGAutoMixSettingsChanged();
         SGAutoMixApplyCurrentPlayback();
-        SGFeedback();
+        [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
         [weakSelf showOptions:YES];
     };
     _mix.longPressMenu = ^UIMenu *{ return [weakSelf autoMixMenu]; };
@@ -3101,7 +3103,7 @@ static BOOL mixToggleActive(void) {
         SGSetEnabled(SGKeyAutoMix, !enabled);
         SGAutoMixSettingsChanged();
         SGAutoMixApplyCurrentPlayback();
-        SGFeedback();
+        [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
         [weakSelf showOptions:YES];
     }];
     UIAction *beatMatch = [UIAction actionWithTitle:@"Smart Blend" image:nil identifier:nil handler:^(UIAction *a) {
@@ -3125,7 +3127,7 @@ static BOOL mixToggleActive(void) {
                                         identifier:nil
                                            handler:^(UIAction *a) {
         SGAutoMixTriggerSmartShuffle(YES);
-        SGFeedback();
+        [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
     }];
     UIAction *openSettings = [UIAction actionWithTitle:@"Open AutoMix Settings…"
                                                  image:[UIImage systemImageNamed:@"gearshape"]

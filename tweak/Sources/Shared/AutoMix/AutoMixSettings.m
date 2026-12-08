@@ -102,13 +102,11 @@ UIViewController *SGAutoMixSettingsPage(void) {
         [top presentViewController:alert animated:YES completion:nil];
     });
     SGModRow *showProgress = SGOptionRow(@"Transition band on progress bar", @"Highlight upcoming fade windows on the scrubber", SGKeyAutoMixShowProgress);
-    showProgress.storeSwitch = ^(BOOL on) {
-        SGSetEnabled(SGKeyAutoMixShowProgress, on);
+    showProgress.changed = ^(BOOL on) {
         [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixPlayerOptionsDidChangeNotification object:nil];
     };
     SGModRow *showQueue = SGOptionRow(@"Transition kind in queue", @"Show the blend type on the next song row", SGKeyAutoMixShowQueue);
-    showQueue.storeSwitch = ^(BOOL on) {
-        SGSetEnabled(SGKeyAutoMixShowQueue, on);
+    showQueue.changed = ^(BOOL on) {
         [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixPlayerOptionsDidChangeNotification object:nil];
     };
     return [[SGModPage alloc] initWithTitle:@"AutoMix"

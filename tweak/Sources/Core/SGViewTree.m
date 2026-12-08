@@ -1,4 +1,5 @@
 #import "SGViewTree.h"
+#import <objc/runtime.h>
 
 void SGForEachView(UIView *view, void (^fn)(UIView *)) {
     fn(view);
@@ -80,4 +81,16 @@ BOOL SGIsBaseSurface(CGColorRef color) {
 BOOL SGLooksLikeCard(UIView *view, CGColorRef color) {
     CGSize size = view.bounds.size;
     return size.height >= 40 && size.height <= 140 && size.width >= 200 && SGIsVisibleColor(color);
+}
+
+UIView *SGFindIdentifier(UIView *root, NSString *prefix, const void *key) {
+    if (!root || !prefix.length) return nil;
+    UIView *cached = key ? objc_getAssociatedObject(root, key) : nil;
+    if (cached && [cached isDescendantOfView:root]) return cached;
+    __block UIView *found = nil;
+    SGForEachView(root, ^(UIView *v) {
+        if (!found && [v.accessibilityIdentifier hasPrefix:prefix]) found = v;
+    });
+    if (key && found) objc_setAssociatedObject(root, key, found, OBJC_ASSOCIATION_ASSIGN);
+    return found;
 }

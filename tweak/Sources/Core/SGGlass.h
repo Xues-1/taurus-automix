@@ -10,3 +10,7 @@ void SGHideGlassFrom(UIView *host, NSUInteger count);
 // Glass takes its shape from cornerConfiguration on iOS 26; layer.cornerRadius is the fallback.
 void SGShapeGlass(UIView *glass, CGFloat radius, BOOL capsule);
 
+static inline BOOL SGBelowiOS26(void) { return NSClassFromString(@"UIGlassEffect") == Nil; }
+static inline BOOL SGUseLegacyGlass(void) { return SGBelowiOS26(); }
+static inline BOOL SGIsGlassSurface(UIView *view) { return [view isKindOfClass:UIVisualEffectView.class]; }
+
