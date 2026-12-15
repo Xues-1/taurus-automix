@@ -2,8 +2,6 @@
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
 #import "SGRAccent.h"
-#import "Redesigned/Home/Home.h"
-#import "Redesigned/Navbar/Navbar.h"
 
 static void chooseColor(NSInteger rgb) {
     NSUserDefaults *store = NSUserDefaults.standardUserDefaults;
@@ -38,15 +36,7 @@ static void chooseAccent(void) {
 
 // The redesign's rows of the Appearance card (App/Pages.m). AMOLED has no row: the redesign is always black.
 NSArray<SGModRow *> *SGRAppearanceRows(void) {
-    SGModRow *profile = SGSwitchRow(@"Show profile photo", @"Show the profile photo at the top right",
-                                    SGRKeyNavbarProfilePhoto);
-    profile.changed = ^(BOOL on) { SGRHomeProfilePhotoPreferenceChanged(); };
-    SGModRow *gradient = SGSwitchRow(@"Bottom navbar gradient", @"Show the black fade behind the bottom of the glass tab bar",
-                                     SGRKeyNavbarBottomGradient);
-    gradient.changed = ^(BOOL on) { SGRSetTabBarGradientVisible(on); };
     return @[
-        profile,
-        gradient,
         SGWithSymbol(SGStatActionRow(@"Accent colour", nil, ^NSString *{
             NSInteger rgb = SGRPickedAccentRGB();
             return (rgb < 0 || rgb > 0xFFFFFF) ? @"Spotify's green" : [NSString stringWithFormat:@"#%06lX", (long)rgb];
