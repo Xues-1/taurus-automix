@@ -8,11 +8,20 @@
 // Moving artwork switch, whose key is moved onto it once: on is Moving artwork, off is Off.
 #define SGKeyLockScreenArtwork @"spotifyglass.lockscreen.artwork"
 #define SGKeyLockScreenMotion @"spotifyglass.lockscreen.motion"
+#define SGKeyLegacyLockScreenArtwork @"spotifyglass.lockscreen.animatedartwork"
+#define SGKeyLockScreenCanvasLyrics @"spotifyglass.lockscreen.canvasLyrics"
+#define SGKeyLockScreenLyricsView @"spotifyglass.lockscreen.lyricsView"
+#define SGKeyLockScreenStar @"spotifyglass.lockscreen.star"
+#define SGKeyLockScreenStarViews @"spotifyglass.lockscreen.starViews"
+#define SGKeyLockScreenExclusiveLyrics @"spotifyglass.lockscreen.exclusiveLyrics"
+#define SGKeyLockScreenCoverArtworkScale @"spotifyglass.lockscreen.coverArtworkScale"
+#define SGNotificationLockScreenEffectiveArtworkChanged @"spotifyglass.lockscreen.effectiveArtworkChanged"
 typedef NS_ENUM(NSInteger, SGLockArtwork) {
     SGLockArtworkOff = 0,
     SGLockArtworkMotion,   // the Canvas, else Apple Music's animated cover (LockScreenMotion.x)
     SGLockArtworkLyrics,   // a clip per line of lyrics (Shared/LockScreenLyrics/LyricsArtwork.x)
     SGLockArtworkEverySong,   // Moving artwork, else the cover over a moving blur of it (LockScreenMotion.x)
+    SGLockArtworkFill,   // a sharp cover fading into progressively blurred artwork
     // The lyrics over the moving artwork, else Lyrics: LockScreenMotion.x finds the clip, LyricsArtwork.x
     // draws the lines over it.
     SGLockArtworkMotionLyrics,
@@ -33,6 +42,8 @@ void SGLockScreenSetEffectiveArtwork(SGLockArtwork artwork);
 CGFloat SGLockScreenCoverArtworkScale(void);
 BOOL SGLockScreenCanvasLyricsEnabled(void);
 void SGLockScreenCanvasLyricsSetEnabled(BOOL enabled);
+void SGLockScreenLyricsExclusivityChanged(BOOL enabled);
+void SGLockScreenArtistLyricsChanged(BOOL enabled);
 @class SGModRow;
 SGModRow *SGLockScreenStarViewsRow(void);
 // Under Moving artwork with lyrics, LyricsArtwork.x says whether the playing track has no synced lines (YES), so

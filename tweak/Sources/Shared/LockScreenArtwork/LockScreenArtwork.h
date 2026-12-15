@@ -1,7 +1,9 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 
+#ifndef SGKeyLockScreenArtwork
 #define SGKeyLockScreenArtwork @"spotifyglass.lockscreen.animatedartwork"
+#endif
 #define SGKeyLockScreenArtworkSources @"spotifyglass.lockscreen.artworksources"
 
 // Where a clip can come from: the track's Canvas, or the album's animated cover on Apple Music.
