@@ -105,6 +105,14 @@ void SGSpotifyISRC(NSString *uri, NSUInteger tries, void (^done)(NSString *isrc)
     askSpotify(uri, MAX(tries, 1), done);
 }
 
+dispatch_block_t SGSpotifyISRCAllowConstrained(NSString *uri, NSUInteger tries, BOOL allowConstrained, void (^done)(NSString *isrc, BOOL answered)) {
+    (void)allowConstrained;
+    SGSpotifyISRC(uri, tries, ^(NSString *isrc) {
+        if (done) done(isrc, YES);
+    });
+    return nil;
+}
+
 #pragma mark - iOS
 
 // MediaPlayer's iTunes Store identifier key: exported as _MPNowPlayingInfoPropertyiTunesStoreIdentifier

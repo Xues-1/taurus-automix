@@ -316,3 +316,45 @@ NSArray<SGKaraokeLine *> *SGKaraokeLinesFromBody(NSData *body) {
     if (!body.length) return nil;
     return ((const uint8_t *)body.bytes)[0] == '{' ? fromJSON(body) : fromProtobuf(body);
 }
+
+NSString *SGLyricsSimplifiedTitle(NSString *title) {
+    if (!title.length) return title;
+    NSString *clean = [title stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    BOOL changed = NO;
+    NSString *opens = @"([【（", *closes = @")]】）";
+    while (clean.length) {
+        NSUInteger cut = NSNotFound;
+        unichar last = [clean characterAtIndex:clean.length - 1];
+        if ([closes rangeOfString:[NSString stringWithCharacters:&last length:1]].location != NSNotFound) {
+            NSMutableArray<NSNumber *> *stack = [NSMutableArray array];
+            for (NSUInteger i = clean.length; i > 0; i--) {
+                unichar c = [clean characterAtIndex:i - 1];
+                NSString *letter = [NSString stringWithCharacters:&c length:1];
+                NSUInteger close = [closes rangeOfString:letter].location;
+                NSUInteger open = [opens rangeOfString:letter].location;
+                if (close != NSNotFound) [stack addObject:@(close)];
+                else if (open != NSNotFound) {
+                    if (!stack.count || stack.lastObject.unsignedIntegerValue != open) break;
+                    [stack removeLastObject];
+                    if (!stack.count) { cut = i - 1; break; }
+                }
+            }
+        }
+        if (cut == NSNotFound) {
+            NSRange dash = [clean rangeOfString:@" - " options:NSBackwardsSearch];
+            if (dash.location != NSNotFound) {
+                NSString *suffix = [clean substringFromIndex:NSMaxRange(dash)];
+                static NSRegularExpression *suffixRegex;
+                static dispatch_once_t once;
+                dispatch_once(&once, ^{
+                    suffixRegex = [NSRegularExpression regularExpressionWithPattern:@"(?i)(?<![\\p{L}\\p{N}])(?:remaster(?:ed)?|live|version|edit|mix|mono|stereo|feat\\.|ft\\.|with|bonus|demo|acoustic|instrumental|from|single|radio|deluxe|anniversary|리마스터|라이브|ver\\.)(?![\\p{L}\\p{N}])" options:0 error:nil];
+                });
+                if ([suffixRegex rangeOfFirstMatchInString:suffix options:0 range:NSMakeRange(0, suffix.length)].location != NSNotFound) cut = dash.location;
+            }
+        }
+        if (cut == NSNotFound) break;
+        clean = [[clean substringToIndex:cut] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        changed = YES;
+    }
+    return changed && clean.length ? clean : title;
+}
