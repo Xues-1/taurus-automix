@@ -38,7 +38,7 @@ static void reconcileWhenLoaded(NSTimeInterval delay) {
     SGLog(@"spotify prefs: the user's settings are in");
     // Lowered when Spotify last quit, and lossless is off now: nothing else would put it back.
     if (!SGHidden(SGKeyLossless)) SGLosslessLowerQuality(NO);
-    SGAutoMixReconcile();
+    SGAutoMixPreferencesAvailable(preferences);
 }
 
 %hook _TtC31Preferences_CorePreferencesImpl28SPTPreferencesImplementation

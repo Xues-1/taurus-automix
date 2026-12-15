@@ -36,6 +36,7 @@
 @property (nonatomic) BOOL inverted;
 @property (nonatomic, copy) BOOL (^readSwitch)(void);
 @property (nonatomic, copy) void (^storeSwitch)(BOOL on);
+@property (nonatomic, copy) NSString *searchKeywords;
 @end
 
 @interface SGModSection : NSObject
