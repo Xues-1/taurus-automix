@@ -19,6 +19,7 @@
 #import <UIKit/UIGestureRecognizerSubclass.h>
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
+#import "Redesigned/Kit/SGRRefinements.h"
 #import "Shared/Haptics/Haptics.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/Player/PlayerState.h"
@@ -62,19 +63,20 @@ static void logMissing(NSString *what) {
     SGLog(@"redesign player: %@ not found, left as Spotify's", what);
 }
 
-static SGRGlyphView *glyphFor(UIView *owner, NSString *symbol, CGFloat size) {
-    SGRGlyphView *glyph = objc_getAssociatedObject(owner, &kGlyphKey);
+SGRGlyphView *SGRPlayerGlyphFor(UIView *owner, const void *key, NSString *symbol, CGFloat size) {
+    SGRGlyphView *glyph = objc_getAssociatedObject(owner, key);
     if (!glyph) {
         glyph = [[SGRGlyphView alloc] initWithSymbol:symbol pointSize:size weight:UIImageSymbolWeightRegular];
-        objc_setAssociatedObject(owner, &kGlyphKey, glyph, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(owner, key, glyph, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return glyph;
 }
 
-// Centered by the autoresizing mask as well as here: the unit lays out before the buttons in its row
-// have a size, so a center set then is the middle of nothing, (0, 0), and no later pass of the unit's
-// comes to move it (trees/continuous/1.txt, 2026-09-17: glyphs at {-23.7, -14.7} in 56pt buttons).
-static void keepOnTop(UIView *view, UIView *host) {
+static SGRGlyphView *glyphFor(UIView *owner, NSString *symbol, CGFloat size) {
+    return SGRPlayerGlyphFor(owner, &kGlyphKey, symbol, size);
+}
+
+void SGRPlayerPlaceGlyph(UIView *view, UIView *host, CGFloat dy) {
     if (view.superview != host) {
         view.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin
                               | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
@@ -82,7 +84,14 @@ static void keepOnTop(UIView *view, UIView *host) {
     } else if (host.subviews.lastObject != view) {
         [host bringSubviewToFront:view];
     }
-    view.center = CGPointMake(CGRectGetMidX(host.bounds), CGRectGetMidY(host.bounds));
+    view.center = CGPointMake(CGRectGetMidX(host.bounds), CGRectGetMidY(host.bounds) + dy);
+}
+
+// Centered by the autoresizing mask as well as here: the unit lays out before the buttons in its row
+// have a size, so a center set then is the middle of nothing, (0, 0), and no later pass of the unit's
+// comes to move it (trees/continuous/1.txt, 2026-09-17: glyphs at {-23.7, -14.7} in 56pt buttons).
+static void keepOnTop(UIView *view, UIView *host) {
+    SGRPlayerPlaceGlyph(view, host, 0);
 }
 
 #pragma mark - previous and next
@@ -240,6 +249,10 @@ static void playGlyph(UIView *host) {
     dispatch_once(&once, ^{ SGLog(@"redesign player: play glyph over %@ (disc %@ suppressed), spinner %@", NSStringFromClass(play.class), NSStringFromClass(disc.class), spinnerShowing(button) ? @"showing" : @"hidden"); });
 }
 
+void SGRPlayerPlayGlyphIn(UIView *host) {
+    playGlyph(host);
+}
+
 %hook _TtC20NowPlaying_ModesImpl28PlaybackControlsElementsUnit
 - (void)viewDidLayoutSubviews {
     %orig;
@@ -278,13 +291,16 @@ static SGRPlayerControlsWatcher *sg_controlsWatcher;
 
 #pragma mark - times
 
+static BOOL sg_rollingDigits;
+
 static UILabel *monospaced(UIView *host, NSString *identifier, const void *findKey) {
     UILabel *label = (UILabel *)SGRFindByIdentifier(host, identifier, findKey);
     if (![label isKindOfClass:UILabel.class]) {
         logMissing(identifier);
         return nil;
     }
-    SGRMonospacedDigits(label);
+    if (sg_rollingDigits) SGRRollDigits(label);
+    else SGRMonospacedDigits(label);
     return label;
 }
 
@@ -524,6 +540,7 @@ static const CGFloat kSeekTrackRest = 7, kSeekTrackHeld = 18;
 
 %ctor {
     if (!SGRedesignedUI()) return;
+    sg_rollingDigits = SGEnabled(SGRKeyPlayerRollingDigits);
     %init;
     sg_controlsWatcher = [SGRPlayerControlsWatcher new];
     SGAddPlayerStateObserver(sg_controlsWatcher);

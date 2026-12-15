@@ -113,4 +113,42 @@ void SGRPlayerMenuSetBackground(SGRPlayerBackgroundKind kind);
 
 void SGRPlayerVanish(UIView *view);
 
+@class SGRGlyphButton;
+@class SGRGlyphView;
+
+void SGRPlayerTitleBindDJ(UIView *footerHost, UIView *djHolder, void (^place)(void));
+BOOL SGRPlayerTitleDJSlotRectIn(UIView *host, CGRect *rectOut);
+
+SGRGlyphButton *SGRPlayerQueueGlyphIn(UIView *host, BOOL djFooter);
+static inline Class SGRDJClass(NSString *name) {
+    NSString *module = @"Endless_DJMusicImpl";
+    NSString *mangled = [NSString stringWithFormat:@"_TtC%lu%@%lu%@", (unsigned long)module.length, module, (unsigned long)name.length, name];
+    return NSClassFromString(mangled) ?: NSClassFromString([NSString stringWithFormat:@"%@.%@", module, name]);
+}
+
+#define SGRKeyPlayerMusicIcons @"spotifyglass.redesign.player.musicIcons"
+#define SGRKeyPlayerLitDevice @"spotifyglass.redesign.player.litDevice"
+#define SGRKeyPlayerBluetoothProducts @"spotifyglass.redesign.player.bluetoothProducts"
+void SGRPlayerRefreshConnect(void);
+NSString *SGRPlayerLocalProductSymbol(void);
+BOOL SGRConnectIsPlayingRemotely(void);
+NSString *SGRPlayerBluetoothProductSymbol(NSUInteger product);
+void SGRPlayerWatchProduct(UIViewController *sheet, BOOL visible);
+extern NSNotificationName const SGRLocalProductChanged;
+UIView *SGRPlayerFooterGlyph(SGRGlyphButton *button, NSString *encoreName);
+void SGRPlayerWatchLook(UIView *unitView);
+void SGRPlayerLookChanged(void);
+void SGRPlayerMusicIconsChanged(void);
+
+void SGRPlayerInkHidden(BOOL hidden);
+
+void SGRPlayerPlayGlyphIn(UIView *host);
+SGRGlyphView *SGRPlayerGlyphFor(UIView *owner, const void *key, NSString *symbol, CGFloat size);
+void SGRPlayerPlaceGlyph(UIView *view, UIView *host, CGFloat dy);
+void SGRPlayerLowerRow(UIView *row);
+UIView *SGRPlayerConnectGlyphIn(UIView *host, UIView *connect);
+void SGRPlayerCoverConnect(UIView *holder, UIView *glyph);
+BOOL SGRPlayerAccentLike(UIColor *color);
+UIColor *SGRPlayerImageInk(UIImage *image);
+
 UIViewController *SGRPlayerSettingsPage(NSArray<SGModSection *> *more);

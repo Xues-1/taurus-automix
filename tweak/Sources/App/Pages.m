@@ -12,8 +12,10 @@
 #import "Shared/Fonts/Fonts.h"
 #import "Shared/ListeningStats/ListeningStats.h"
 #import "Shared/Lossless/SGLossless.h"
+#import "Shared/Flags/Flags.h"
 #import "Shared/Player/PlayerSettings.h"
 #import "Native/Appearance/Appearance.h"
+#import "Native/Home/Home.h"
 #import "Native/Navbar/Navbar.h"
 #import "Native/NowPlayingBar/NowPlayingBar.h"
 #import "Native/Player/NowPlaying.h"
@@ -168,4 +170,19 @@ UIViewController *SGPlayerSettingsPage(void) {
     if (!native) return SGRPlayerSettingsPage(sections);
     if (native) [sections addObjectsFromArray:SGNativePlayerScreenSections()];
     return [[SGModPage alloc] initWithTitle:@"Player" intro:SGRestartNote sections:sections footer:nil];
+}
+
+UIViewController *SGDJSettingsPage(void) {
+    NSString *card = SGL(@"settings.home.hide.dj_card.title", @"DJ card");
+    BOOL redesigned = SGRedesignedUIStored();
+    NSArray *home = redesigned ? @[SGShownRow(card, nil, SGRKeyHomeHideDJ)] : @[
+        SGHideRow(card, nil, SGHideHomeDJ),
+        SGKillRow(SGL(@"settings.home.hide.dj_button.title", @"DJ button"), @"ios-home-evopage-impl.idj_show_dj_button"),
+        SGKillRow(SGL(@"settings.home.hide.dj_beta_badge.title", @"DJ beta badge"), @"ios-home-evopage-impl.dj_mdc_beta_badge_enabled"),
+    ];
+    NSString *heading = redesigned ? SGL(@"settings.home.title", @"Home") : SGL(@"settings.home.legacy_title", @"Home & Library");
+    NSMutableArray *sections = [@[SGDJSettingsSection(), SGSection(heading, home)] mutableCopy];
+    SGModSection *labs = SGDJLabsSection();
+    if (labs) [sections addObject:labs];
+    return [[SGModPage alloc] initWithTitle:SGL(@"settings.dj.section", @"DJ") intro:SGRestartNote sections:sections footer:nil];
 }

@@ -291,6 +291,7 @@ static void placeTitleRow(SGRLyricsLayout l) {
 #pragma mark - opening and closing
 
 BOOL SGRPlayerLyricsAvailable(void) {
+    if ([SGURIString(SGPlayerState().track.URI) hasPrefix:@"spotify:media:"]) return NO;
     NSString *track = SGKaraokePlayingTrack();
     return track != nil && SGKaraokeLinesForTrack(track) != nil;
 }
@@ -482,6 +483,7 @@ static void fadeControls(BOOL faded) {
         for (UIView *view in sg_faded) view.alpha = 1;
         [sg_faded removeAllObjects];
     }
+    SGRPlayerInkHidden(faded);
 }
 
 BOOL SGRLyricsFadedView(UIView *view) {
@@ -1065,6 +1067,12 @@ static void replace(void) {
     NSString *track = SGURIString(state.track.URI);
     if (!track || [track isEqualToString:_track]) return;
     _track = track;
+    if ([track hasPrefix:@"spotify:media:"]) {
+        _graceOver = YES;
+        if (SGRPlayerLyricsOpen()) setOpen(NO, NO);
+        else SGRPlayerLyricsChanged();
+        return;
+    }
     _graceOver = NO;
     SGRPlayerLyricsChanged();
     // Playback state and the lyrics cache can publish a track on adjacent callbacks.

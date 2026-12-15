@@ -9,5 +9,6 @@ extern NSString *const SGRedesignedUIInfo;
 
 UIViewController *SGAppearanceSettingsPage(void);   // Appearance for the selected look and the shared sidebar badge
 UIViewController *SGPlayerSettingsPage(void);
+UIViewController *SGDJSettingsPage(void);
 UIViewController *SGLyricsSettingsPage(void);  // its sources in either look, and the redesign's display
 UIViewController *SGNavbarPage(void);       // the tab editor of whichever look is stored

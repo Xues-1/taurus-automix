@@ -476,6 +476,15 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                        SGOptionRow(@"Show volume slider", @"Off by default", SGRKeyPlayerVolume),
                        SGOptionRow(@"Match time slider", @"Align its width and track with song progress", SGRKeyPlayerVolumeMatchSlider),
                        SGOptionRow(@"Follow the cover", nil, SGRKeyPlayerFollowsCover),
+                       SGBlockSwitchRow(@"Music app icons", @"Apple Music lyrics, AirPlay device and queue glyphs in the footer",
+                                        SGRKeyPlayerMusicIcons, ^{
+                                            SGRPlayerMusicIconsChanged();
+                                            SGRPlayerLookChanged();
+                                        }),
+                       SGBlockSwitchRow(@"Tinted output device", @"Tint the AirPlay output glyph in the accent color",
+                                        SGRKeyPlayerLitDevice, ^{
+                                            SGRPlayerLookChanged();
+                                        }),
                        SGSwitchRow(@"Rolling time digits", @"The digits that change under the progress bar roll into place.",
                                    SGRKeyPlayerRollingDigits),
                        SGChoiceRow(@"Queue style", @"Restart Spotify after switching", SGRKeyPlayerQueueStyle,

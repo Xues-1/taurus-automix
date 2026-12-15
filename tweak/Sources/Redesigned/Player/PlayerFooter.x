@@ -6,50 +6,98 @@
 // tint, the Jam avatars) and are only moved, by a translation of the arranged view that holds each: a
 // transform survives the stack view laying them out again, and moving the holder keeps its touches
 // inside its own bounds. The device name goes transparent, since the glyph alone sits in the middle, and
-// Connect's holder takes touches only in a square over the glyph (coverConnect).
-// Spotify has no lyrics control down here, so that one is the Kit's glyph button, and it turns the
-// lyrics in the player on and off (PlayerLyrics.x): filled while they are up, dimmed and dead for a
-// track that has none.
-//
-// The row sits lower than Spotify puts it, just over the home indicator the way the Music app's does
-// (issue #54): the footer unit's view is translated down, the controls follow it part of the way, and a
-// band of the redesign's hands the touches below the bottom stack's bounds back to the row.
-//
-// Tree (trees/clean/player/01.txt:295-320): FooterElementsUnit's view 402x44 > UIStackView 382x44 >
-// ElementView > ConnectButtonOutputSwitcherViewHolder id=Components.ConnectButtonOutputSwitcher 153x36
-// (a 19x19 UIImageView glyph and a MarqueeLabel with the device name), a spacer, a hidden media trimmer,
-// ElementView > EncoreButton id=ShareButtonNowPlayingView 44x44, ElementView > Queue control
-// id=QueueButtonNowPlaying 47x32.
+// Connect's holder takes touches only in a square over the glyph (SGRPlayerCoverConnect).
+// Both draw the Music app's glyphs, AirPlay audio and a bulleted list (issue #109): a stand-in inside each of
+// Spotify's glyph views, so it is hidden, faded and pulsed with Spotify's own, while Spotify's drawing goes
+// clear at its source. Music app icons on the Player page (SGRKeyPlayerMusicIcons) switches the stand-ins off
+// and on while the player is open; the row's places, the hidden device name and the touch square stay.
 #import <substrate.h>
+#import <AVFoundation/AVFoundation.h>
+#import <stdatomic.h>
+#import <objc/message.h>
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
+#import "Redesigned/Kit/SGRPress.h"
+#import "Headers/SPTEncoreIconView.h"
+#import "Shared/Navigation/TabIcons.h"
+#import "Shared/Navigation/Links.h"
 #import "Shared/Player/PlayerState.h"
 #import "Player.h"
+#import "PlayerQueue.h"
+#import "PlayerConnectVolume.h"
+#import "PlayerRouteModel.h"
+
+static inline BOOL SGRPlayerTwoColumns(void) { return NO; }
+static inline void SGRPlayerShowQueue(UIView *from, BOOL animated) {
+    (void)from; (void)animated;
+    SGRPlayerToggleQueuePage();
+}
+static inline void SGRPlayerToggleQueueSide(void) { SGRPlayerToggleQueuePage(); }
+static inline UIMenu *SGRPlayerLyricsHoldMenu(UIView *glyph) { (void)glyph; return nil; }
+static inline void SGRShownTitleRestyle(void) {}
+static inline void SGRVanish(UIView *view) { SGRPlayerVanish(view); }
 
 static const CGFloat kLyricsGlyphSize = 20;
-// Filled and at full strength while the lyrics are up, the way the Music app marks the control that is on.
+static const UIImageSymbolWeight kFooterGlyphWeight = UIImageSymbolWeightSemibold;
+static const CGFloat kFooterPlatter = 44;
 static NSString *const kLyricsSymbol = @"quote.bubble", *const kLyricsSymbolOpen = @"quote.bubble.fill";
-// Where the three glyphs sit, as parts of the footer's width.
-static const CGFloat kLeading = 0.2, kMiddle = 0.5, kTrailing = 0.8;
+static NSString *lyricsEncore(BOOL open) { return open ? @"quoteActive" : @"quote"; }
+static const CGFloat kQuoteScale = 0.875;
+static const CGFloat kEncoreGlyphSide = 18;
+static const CGFloat kLeading = 0.216, kMiddle = 0.5, kTrailing = 0.784;
 static const CGFloat kGlyphMaxWidth = 30;
 
-// Issue #54: Spotify ends its bottom stack 61pt above the screen's bottom (01.txt:127, 576.67 + 236 of
-// 874), so the row's middle sat 83pt up, well clear of the home indicator, and the controls crowded it.
-// The Music app keeps that row just over the home indicator: its middle this far above the safe area's
-// bottom, and never less than kRowMinBottom above the screen's on a phone without a home indicator.
-static const CGFloat kRowAboveSafeArea = 20, kRowMinBottom = 34;
-// The controls follow a share of the row's move when nothing stands between them, so the gaps above
-// and below them even out instead of all the room opening under them.
+static const CGFloat kRowAboveSafeArea = 32, kRowMinBottom = 34;
 static const CGFloat kControlsShare = 0.3;
-// The volume row's sides, the player's own margin.
 static const CGFloat kVolumeMargin = 24;
-// And the controls go up this much over it, so the gaps above and below the volume row match.
 static const CGFloat kVolumeLift = 10;
 
-static char kConnectKey, kShareKey, kTrimmerKey, kSharedByKey, kQueueKey, kQueueGlyphKey, kLyricsGlyphKey, kReachKey;
-static __weak SGRGlyphButton *sg_lyricsGlyph, *sg_queueGlyph;
+static NSString *const kConnectSymbol = @"airplayaudio", *const kQueueSymbol = @"list.bullet";
+
+static char kConnectKey, kShareKey, kTrimmerKey, kSharedByKey, kQueueKey, kQueueIconKey, kLyricsGlyphKey, kReachKey, kRowKey;
+static char kQueueGlyphKey, kModelMenuKey;
+static __weak SGRGlyphButton *sg_queueGlyph;
 static __weak UIView *sg_footerHost;
 static BOOL sg_playerIsVisible;
+
+typedef NS_ENUM(NSUInteger, ProductSource) {
+    PortSource, FlagSource, NameSource, StoredSource, SystemRouteSource, AVOutputSource, BLESource, DirectSource, RouteKindSource
+};
+static NSHashTable<SGRGlyphButton *> *sg_routeButtons;
+static NSHashTable<UIImageView *> *sg_connectViews;
+static __weak UIView *sg_routeOwner;
+static __weak UIViewController *sg_sheet;
+static NSString *sg_portID;
+static NSString *sg_lastBluetoothUID;
+static NSUInteger sg_routeGeneration, sg_holdTicket;
+static BOOL sg_connectDrawDeferred;
+static NSString *sg_portSymbol, *sg_remoteSymbol;
+static NSString *sg_portType;
+static ProductSource sg_portSource;
+static NSString *sg_sheetSymbol;
+static NSUInteger sg_sheetSymbolEpoch;
+static _Atomic BOOL sg_backgrounded;
+static _Atomic BOOL sg_routeActive;
+NSNotificationName const SGRLocalProductChanged = @"SGRLocalProductChanged";
+
+static const CGFloat kFooterInkAdd = 0.46;
+static NSHashTable<SGRGlyphView *> *sg_standIns;
+
+static UIColor *footerRest(UIView *view) {
+    CGFloat floorAlpha = SGRIncreaseContrast() ? CGColorGetAlpha(SGRSecondary().CGColor) : kFooterInkAdd;
+    return SGRInkPlainColor(view, floorAlpha, kFooterInkAdd);
+}
+
+static void footerWeight(SGRGlyphButton *button) {
+    button.glyph.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:kLyricsGlyphSize
+                                                                                                weight:kFooterGlyphWeight];
+    [button.glyph sizeToFit];
+    button.largeContentImage = button.glyph.image;
+    [button invalidateIntrinsicContentSize];
+    [button setNeedsLayout];
+}
+
+static NSHashTable<UIView *> *sg_queueStoodIn;
 
 static void refreshFooter(void) {
     UIView *host = sg_footerHost;
@@ -83,7 +131,6 @@ static void refreshFooter(void) {
 @end
 
 static SGRFooterStateWatcher *sg_footerStateWatcher;
-
 static BOOL sg_idleTimerOwned;
 static BOOL sg_idleTimerWasDisabled;
 
@@ -101,7 +148,6 @@ static void updatePlayerIdleTimer(void) {
     }
 }
 
-// The view the footer's stack view arranges around `view`.
 static UIView *arrangedAround(UIView *view, UIView *host) {
     for (UIView *v = view; v && v != host; v = v.superview) {
         if ([v.superview isKindOfClass:UIStackView.class]) return v;
@@ -109,7 +155,20 @@ static UIView *arrangedAround(UIView *view, UIView *host) {
     return nil;
 }
 
-// Where `point` of `view` is in the host with the arranged view's own transform left out.
+// The footer arranges the chip's ElementView before Campfire supplies its content. Swift's lazy
+// optional can hold a sentinel, so compare identity with live arranged views, never message the slot.
+static UIView *sharedBySlot(id unit, UIStackView *row) {
+    Ivar slot = class_getInstanceVariable(object_getClass(unit), "$__lazy_storage_$_sharedByChip");
+    if (!slot) return nil;
+    const void *value;
+    ptrdiff_t offset = ivar_getOffset(slot);
+    if (offset < 0 || (size_t)offset + sizeof(value) > class_getInstanceSize(object_getClass(unit))) return nil;
+    memcpy(&value, (const uint8_t *)(__bridge const void *)unit + offset, sizeof(value));
+    for (UIView *view in row.arrangedSubviews)
+        if ((__bridge const void *)view == value) return view;
+    return nil;
+}
+
 static CGFloat untransformedX(UIView *arranged, UIView *view, CGPoint point, UIView *host) {
     CGPoint local = [view convertPoint:point toView:arranged];
     CGPoint inRow = CGPointMake(arranged.center.x + local.x - CGRectGetMidX(arranged.bounds), arranged.center.y);
@@ -124,91 +183,243 @@ static CGFloat moveTo(UIView *arranged, UIView *view, CGPoint point, UIView *hos
     return from;
 }
 
-#pragma mark - lyrics
+#import "Redesigned/Player/PlayerFooterGlyphs.inc"
 
-void SGRPlayerLyricsChanged(void) {
-    SGRPlayerMotionLyricsChanged();
-    SGRPlayerVisualiserUpdate();
-    SGRGlyphButton *queueGlyph = sg_queueGlyph;
-    if (queueGlyph) {
-        BOOL qOpen = SGRPlayerQueueShown();
-        queueGlyph.glyph.tintColor = qOpen ? SGRPrimary() : SGRSecondary();
-        queueGlyph.accessibilityTraits = UIAccessibilityTraitButton | (qOpen ? UIAccessibilityTraitSelected : 0);
-    }
-    SGRGlyphButton *glyph = sg_lyricsGlyph;
-    if (!glyph) return;
-    BOOL enabled = SGRPlayerLyricsAvailable() || SGRPlayerLyricsOpen(), open = SGRPlayerLyricsOpen();
-    BOOL wasOpen = [glyph.glyph.symbol isEqualToString:kLyricsSymbolOpen];
-    if (glyph.enabled == enabled && wasOpen == open) return;
-    // Lyrics turn up once the player has fetched them, well after the footer laid out: a fade, not a pop.
-    // While the player opens or closes the glyph and the lyrics come and go together, so nothing animates.
-    BOOL animated = glyph.window && !SGRPlayerIsTransitioning();
-    [glyph.glyph setSymbol:open ? kLyricsSymbolOpen : kLyricsSymbol animated:animated];
-    glyph.enabled = enabled;
-    glyph.glyph.tintColor = open ? SGRPrimary() : SGRSecondary();
-    void (^mark)(void) = ^{
-        glyph.enabled = enabled;
-        glyph.glyph.tintColor = open ? SGRPrimary() : SGRSecondary();
-    };
-    if (animated) SGRAnimate(SGRMotionFade, mark, nil);
-    else mark();
+#define SGRFooterEncoreClass %c(SPTEncoreIconView)
+#import "Redesigned/Player/PlayerFooterDisc.inc"
+#undef SGRFooterEncoreClass
+
+#import "Redesigned/Player/PlayerFooterLyrics.inc"
+
+static BOOL routeActive(void) {
+    BOOL active = !atomic_load(&sg_backgrounded) && UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+    atomic_store(&sg_routeActive, active);
+    return active;
 }
 
-static SGRGlyphButton *lyricsGlyphIn(UIView *host) {
-    SGRGlyphButton *glyph = objc_getAssociatedObject(host, &kLyricsGlyphKey);
-    if (!glyph) {
-        glyph = [SGRGlyphButton buttonWithSymbol:kLyricsSymbol pointSize:kLyricsGlyphSize title:@"Lyrics"];
-        glyph.glyph.tintColor = SGRSecondary();
-        glyph.onTap = ^{ SGRPlayerToggleLyrics(); };
-        objc_setAssociatedObject(host, &kLyricsGlyphKey, glyph, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    if (glyph.superview != host) [host addSubview:glyph];
-    sg_lyricsGlyph = glyph;
-    return glyph;
+static BOOL routeNotificationActive(void) {
+    if (atomic_load(&sg_backgrounded)) return NO;
+    return NSThread.isMainThread ? routeActive() : atomic_load(&sg_routeActive);
 }
 
-#pragma mark - the row
+static NSString *portSymbol(NSString *port);
 
-static UIView *connectGlyphIn(UIView *holder) {
-    __block UIView *glyph = nil;
-    SGForEachView(holder, ^(UIView *view) {
-        if (!glyph && [view isKindOfClass:UIImageView.class] && view.bounds.size.width > 0 && view.bounds.size.width <= kGlyphMaxWidth) glyph = view;
+#import "Redesigned/Player/PlayerFooterStandIns.inc"
+#import "Redesigned/Player/PlayerFooterProducts.inc"
+
+NSString *SGRPlayerLocalProductSymbol(void) {
+    return sg_sheetSymbolEpoch == SGRAppleProductsEpoch() ? sg_sheetSymbol : nil;
+}
+
+static BOOL carPlayPort(NSString *port) {
+    return [port isEqual:AVAudioSessionPortCarAudio];
+}
+
+static void publishSymbol(NSString *symbol, NSString *port, NSUInteger epoch) {
+    if (epoch != SGRAppleProductsEpoch()) return;
+    if (([symbol isEqual:portSymbol(port)] && !carPlayPort(port)) || [symbol isEqual:@"headphones"] || [symbol isEqual:kConnectSymbol] ||
+        [symbol isEqual:@"person.2.fill"]) symbol = nil;
+    BOOL sameEpoch = sg_sheetSymbolEpoch == epoch;
+    sg_sheetSymbolEpoch = epoch;
+    if ((!symbol || sameEpoch) && (symbol == sg_sheetSymbol || [symbol isEqual:sg_sheetSymbol])) return;
+    sg_sheetSymbol = [symbol copy];
+    [NSNotificationCenter.defaultCenter postNotificationName:SGRLocalProductChanged object:nil];
+}
+
+static void clearPort(NSUInteger epoch) {
+    sg_portID = nil;
+    sg_portSymbol = nil;
+    sg_portSource = PortSource;
+    publishSymbol(nil, nil, epoch);
+    SGRPlayerRefreshConnect();
+}
+
+static void stopHiddenProducts(NSUInteger epoch) {
+    SGRAppleProductsStop();
+    if (bluetoothPort(sg_portType)) clearPort(epoch);
+}
+
+static NSString *sheetProduct(void) {
+    return (sg_portSource != PortSource && sg_portSource != RouteKindSource) || carPlayPort(sg_portType) ? sg_portSymbol : nil;
+}
+
+static void requestRoute(BOOL resolveProduct);
+
+static BOOL holdFirstSight(AVAudioSessionPortDescription *device) {
+    NSTimeInterval hold = bluetoothPort(device.portType) ? SGRAppleProductHold(device.UID) : 0;
+    if (hold <= 0) return NO;
+    NSUInteger ticket = ++sg_holdTicket;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(hold * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (ticket == sg_holdTicket) requestRoute(YES);
     });
-    return glyph;
+    return YES;
 }
 
-// Connect is Spotify's control as wide as the device's name, with the glyph near its leading edge. With the
-// name hidden and the glyph in the middle, its touches would reach far past the glyph, over the queue, and
-// hardly before it. So the row's view that holds it takes touches only in a square over the glyph, the size
-// of the row's other two; Spotify's own views inside still handle them. The square is kept on that view, and
-// its class answers from it, as it does for every other view of the class.
-static char kConnectHitKey;
-static BOOL (*sg_origPointInside)(UIView *, SEL, CGPoint, UIEvent *);
-
-static BOOL connectPointInside(UIView *self, SEL _cmd, CGPoint point, UIEvent *event) {
-    NSValue *square = objc_getAssociatedObject(self, &kConnectHitKey);
-    if (square) return CGRectContainsPoint(square.CGRectValue, point);
-    return sg_origPointInside(self, _cmd, point, event);
-}
-
-static void coverConnect(UIView *arranged, UIView *glyph) {
-    if (!arranged || !glyph) return;
-    static Class hooked;
-    if (!hooked) {
-        hooked = arranged.class;
-        MSHookMessageEx(hooked, @selector(pointInside:withEvent:), (IMP)connectPointInside, (IMP *)&sg_origPointInside);
+static void requestRoute(BOOL resolveProduct) {
+    if (!routeActive()) return;
+    NSUInteger generation = ++sg_routeGeneration;
+    NSUInteger epoch = SGRAppleProductsEpoch();
+    id remote;
+    BOOL elsewhere = SGRConnectObserve(&remote);
+    if (epoch != SGRAppleProductsEpoch() || generation != sg_routeGeneration) return;
+    sg_remoteSymbol = remoteSymbol(remote);
+    if (!SGEnabled(SGRKeyPlayerMusicIcons)) {
+        SGRAppleProductsStop();
+        sg_portType = nil;
+        sg_lastBluetoothUID = nil;
+        clearPort(epoch);
+        return;
     }
-    if (arranged.class != hooked) return;
-    CGRect drawn = [glyph convertRect:glyph.bounds toView:arranged];
-    CGRect square = CGRectMake(CGRectGetMidX(drawn) - 22, CGRectGetMidY(drawn) - 22, 44, 44);
-    objc_setAssociatedObject(arranged, &kConnectHitKey, [NSValue valueWithCGRect:square], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    AVAudioSessionPortDescription *device = AVAudioSession.sharedInstance.currentRoute.outputs.firstObject;
+    NSString *port = device.portType;
+    sg_portType = port;
+    BOOL bluetooth = bluetoothPort(port);
+    sg_lastBluetoothUID = bluetooth ? [device.UID copy] : nil;
+    NSString *currentUID = bluetooth ? (device.UID.length ? device.UID : nil) : (device.UID ?: port);
+    BOOL visible = sg_routeOwner.window || sg_sheet;
+    if (bluetooth && !visible) { stopHiddenProducts(epoch); return; }
+    BOOL terminal = !elsewhere && resolveProduct && bluetooth && SGRAppleProductsTerminal(epoch);
+    if (elsewhere || terminal) resolveProduct = NO;
+    if (resolveProduct && bluetooth) SGRAppleProductsSelect(device.portName, device.UID, epoch, visible);
+    else SGRAppleProductsStop();
+    BOOL local = [port isEqual:AVAudioSessionPortBuiltInSpeaker] || [port isEqual:AVAudioSessionPortBuiltInReceiver];
+    ProductSource quickSource = PortSource;
+    NSString *specific = resolveProduct || terminal ? quickProduct(device, &quickSource) : nil;
+    if (!resolveProduct || epoch != sg_sheetSymbolEpoch || !sg_portSymbol || !currentUID ||
+        ![sg_portID isEqual:currentUID] || quickSource > sg_portSource ||
+        ((sg_portSource == BLESource || sg_portSource == StoredSource) &&
+         (quickSource != sg_portSource || ![specific isEqual:sg_portSymbol])) ||
+        [sg_portSymbol isEqual:kConnectSymbol]) {
+        sg_portSource = quickSource;
+        sg_portSymbol = specific ?: (resolveProduct && holdFirstSight(device) ? kConnectSymbol : portSymbol(port));
+    }
+    sg_portID = [currentUID copy];
+    publishSymbol(elsewhere ? nil : sheetProduct(), port, epoch);
+    SGRPlayerRefreshConnect();
+    if (!resolveProduct || !visible || local) return;
+    Class controller = NSClassFromString(@"MPAVRoutingController");
+    SEL get = NSSelectorFromString(@"getActiveRouteWithCompletion:");
+    if (![controller respondsToSelector:get]) return;
+    void (^reply)(id) = ^(id route) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            if (atomic_load(&sg_backgrounded) || !SGEnabled(SGRKeyPlayerMusicIcons)) return;
+            NSString *name;
+            ProductSource source = PortSource;
+            BOOL split = askFlag(route, @"isSplitRoute");
+            if (split || askFlag(route, @"isDeviceSpeakerRoute")) {
+                source = RouteKindSource;
+                name = split ? @"person.2.fill" : portSymbol(port);
+            }
+            else if (carPlayPort(port)) name = portSymbol(port);
+            else name = deviceSymbol(route, device, &source);
+            NSString *line = [NSString stringWithFormat:@"%@ %@ product %@ -> %@ from %lu", NSStringFromClass([route class]),
+                              port, sendTo(route, @"productIdentifier", nil), name, (unsigned long)source];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!routeActive() || generation != sg_routeGeneration || SGRConnectIsPlayingRemotely() ||
+                    epoch != SGRAppleProductsEpoch() || (!sg_routeOwner.window && !sg_sheet)) return;
+                if (sg_portSource == RouteKindSource ? !route : (currentUID && source < sg_portSource)) return;
+                if (source == RouteKindSource && !split && bluetoothPort(port)) return;
+                if (source == PortSource && holdFirstSight(device)) return;
+                static NSString *logged;
+                if (![logged isEqual:line]) SGLog(@"redesign player: route %@", logged = line);
+                sg_portSymbol = [name copy];
+                sg_portSource = source;
+                publishSymbol(sheetProduct(), port, epoch);
+                SGRPlayerRefreshConnect();
+            });
+        });
+    };
+    ((void (*)(id, SEL, id))objc_msgSend)(controller, get, reply);
 }
+
+void SGRPlayerWatchProduct(UIViewController *sheet, BOOL visible) {
+    if (visible) { sg_sheet = sheet; requestRoute(YES); }
+    else if (sg_sheet == sheet) {
+        sg_sheet = nil;
+        if (!sg_routeOwner.window) stopHiddenProducts(SGRAppleProductsEpoch());
+    }
+}
+
+static void updateRemote(void) {
+    if (!routeActive()) return;
+    NSString *remote = remoteSymbol(SGRRemoteConnectEntity());
+    if (remote != sg_remoteSymbol && ![remote isEqual:sg_remoteSymbol]) requestRoute(YES);
+}
+
+void SGRPlayerMusicIconsChanged(void) {
+    if (!SGRedesignedUI()) return;
+    SGRAppleProductsInvalidate();
+    requestRoute(YES);
+}
+
+static void routeWindowChanged(SGRGlyphButton *button) {
+    if (button.window) {
+        if (!sg_routeButtons) sg_routeButtons = NSHashTable.weakObjectsHashTable;
+        [sg_routeButtons addObject:button];
+        sg_routeOwner = button;
+    } else {
+        [sg_routeButtons removeObject:button];
+        if (button != sg_routeOwner) return;
+        sg_routeOwner = sg_routeButtons.anyObject;
+    }
+    NSUInteger generation = ++sg_routeGeneration;
+    if (!sg_routeOwner.window && !sg_sheet) stopHiddenProducts(SGRAppleProductsEpoch());
+    else dispatch_async(dispatch_get_main_queue(), ^{
+        if (generation == sg_routeGeneration) requestRoute(YES);
+    });
+}
+
+#import "Redesigned/Player/PlayerFooterConnect.inc"
+
+static void tintQueueStandIn(SPTEncoreIconView *icon) {
+    SGRGlyphView *glyph = shownStandIn(icon);
+    if (!glyph) return;
+    UIColor *active = objc_getAssociatedObject(icon, &kQueueActiveColorKey);
+    setStandInInk(glyph, [UIImage systemImageNamed:glyph.symbol withConfiguration:glyph.preferredSymbolConfiguration], icon.isActive ? active : nil);
+}
+
+static void standInForQueue(SPTEncoreIconView *icon) {
+    if (![icon isKindOfClass:%c(SPTEncoreIconView)]) return;
+    BOOL on = SGEnabled(SGRKeyPlayerMusicIcons);
+    SGRGlyphView *shown = shownStandIn(icon);
+    if (on == (shown != nil)) return;
+    UIColor *color, *active;
+    if (on) {
+        color = icon.foregroundColor;
+        active = icon.activeForegroundColor;
+        standIn(icon, kQueueSymbol);
+    } else {
+        color = objc_getAssociatedObject(icon, &kQueueRestColorKey);
+        active = objc_getAssociatedObject(icon, &kQueueActiveColorKey);
+        [shown removeFromSuperview];
+    }
+    icon.foregroundColor = color;
+    icon.activeForegroundColor = active;
+    tintQueueStandIn(icon);
+}
+
+%hook SPTEncoreIconView
+- (void)setForegroundColor:(UIColor *)color {
+    BOOL ours = shownStandIn(self) != nil;
+    if (ours) objc_setAssociatedObject(self, &kQueueRestColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    %orig(ours ? UIColor.clearColor : color);
+}
+- (void)setActiveForegroundColor:(UIColor *)color {
+    BOOL ours = shownStandIn(self) != nil;
+    if (ours) objc_setAssociatedObject(self, &kQueueActiveColorKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    %orig(ours ? UIColor.clearColor : color);
+    if (ours) tintQueueStandIn(self);
+}
+- (void)setIsActive:(BOOL)active {
+    %orig;
+    tintQueueStandIn(self);
+}
+%end
+
+#import "Redesigned/Player/PlayerFooterRow.inc"
 
 #pragma mark - lower down
 
-// Moved down, the row is drawn partly below the bottom stack it is arranged in, and UIKit does not look
-// into a view for a touch outside its bounds. This band over the part that hangs out hands such a touch
-// to the row itself, and lets every other one through.
 @interface SGRFooterReach : UIView
 @property (nonatomic, weak) UIView *row;
 @end
@@ -216,7 +427,7 @@ static void coverConnect(UIView *arranged, UIView *glyph) {
 @implementation SGRFooterReach
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *row = self.row;
-    if (!row.window || row.alpha < 0.01 || row.hidden) return nil;
+    if (![self pointInside:point withEvent:event] || !row.window || row.alpha < 0.01 || row.hidden) return nil;
     UIView *hit = [row hitTest:[row convertPoint:point fromView:self] withEvent:event];
     return hit == row ? nil : hit;
 }
@@ -227,7 +438,6 @@ static UIViewController *unitOf(UIView *view) {
     return [next isKindOfClass:UIViewController.class] && ((UIViewController *)next).viewIfLoaded == view ? (UIViewController *)next : nil;
 }
 
-// The arranged view drawn right above `row` in its stack, by where the stack put them.
 static UIView *rowAbove(UIView *row) {
     UIView *best = nil;
     CGFloat top = row.center.y - row.bounds.size.height / 2, bestBottom = -CGFLOAT_MAX;
@@ -242,11 +452,10 @@ static UIView *rowAbove(UIView *row) {
     return best;
 }
 
-static void lowerRow(UIView *row) {
+void SGRPlayerLowerRow(UIView *row) {
     UIView *stack = row.superview, *player = stack.superview;
     UIWindow *window = row.window;
     if (![stack isKindOfClass:UIStackView.class] || !player || !window) return;
-    // Where the stack put the row, the row's own transform left out, and where it belongs.
     CGFloat middle = [stack convertPoint:row.center toView:player].y;
     CGFloat height = player.bounds.size.height;
     CGFloat target = height - MAX(window.safeAreaInsets.bottom + kRowAboveSafeArea, kRowMinBottom);
@@ -254,12 +463,8 @@ static void lowerRow(UIView *row) {
     CGAffineTransform down = CGAffineTransformMakeTranslation(0, move);
     if (!CGAffineTransformEqualToTransform(row.transform, down)) row.transform = down;
 
-    // Only the controls, and only straight above: a volume row between them keeps its place and theirs.
     UIView *above = rowAbove(row);
     BOOL controls = [NSStringFromClass(unitOf(above).class) containsString:@"PlaybackControlsElementsUnit"];
-    // With the volume row, the controls stay where Spotify put them and the row takes the room the footer leaves.
-    // The volume row is placed against the controls where they would stand for it; one that does not show leaves them
-    // following the footer as they do without it.
     BOOL volume = SGRPlayerVolumeOn() && controls;
     CGFloat share = volume ? 0 : kControlsShare, lift = volume ? kVolumeLift : 0;
     CGAffineTransform follow = CGAffineTransformMakeTranslation(0, controls ? round(move * share) - lift : 0);
@@ -293,83 +498,81 @@ static void lowerRow(UIView *row) {
     });
 }
 
+static void placeQueueGlyph(UIView *host, UIView *spotifyQueue, CGPoint center) {
+    if (!sg_queueStoodIn) sg_queueStoodIn = [NSHashTable weakObjectsHashTable];
+    BOOL ours = SGRPlayerQueueStyle() == SGRPlayerQueueStyleMusic;
+    if (!ours) {
+        for (UIView *view in sg_queueStoodIn) {
+            view.alpha = 1;
+            view.userInteractionEnabled = YES;
+            view.accessibilityElementsHidden = NO;
+        }
+        [sg_queueStoodIn removeAllObjects];
+    }
+    if (!ours && spotifyQueue) {
+        SGRGlyphButton *glyph = objc_getAssociatedObject(host, &kQueueGlyphKey);
+        [glyph removeFromSuperview];
+        return;
+    }
+    SGRGlyphButton *glyph = SGRPlayerQueueGlyphIn(host, NO);
+    glyph.center = center;
+    if (ours && spotifyQueue) {
+        SGRVanish(spotifyQueue);
+        [sg_queueStoodIn addObject:spotifyQueue];
+    }
+}
+
 %hook _TtC20NowPlaying_ModesImpl18FooterElementsUnit
 - (void)viewDidLayoutSubviews {
     %orig;
     UIView *host = ((UIViewController *)self).viewIfLoaded;
     if (!host) return;
     sg_footerHost = host;
-    // The unit lays out before its row does, and the moves are measured from where the row put things.
-    [SGRowIn(host) layoutIfNeeded];
+    SGRPlayerWatchLook(host);
+    UIStackView *row = (UIStackView *)SGFindRemembered(host, &kRowKey, ^BOOL(UIView *v) { return SGIsRow(v); });
+    [row layoutIfNeeded];
     CGFloat width = host.bounds.size.width, middleY = CGRectGetMidY(host.bounds);
     BOOL rtl = host.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
 
     UIView *share = SGRFindByIdentifier(host, @"ShareButtonNowPlayingView", &kShareKey);
-    // The arranged view goes too: a view that takes touches swallows them even with nothing on it.
-    SGRPlayerVanish(share);
-    SGRPlayerVanish(arrangedAround(share, host));
-    // Spotify's clip button, hidden in every clean tree, would turn up where the queue moves to.
+    SGRVanish(share);
+    SGRVanish(arrangedAround(share, host));
     UIView *trimmer = SGRFindByIdentifier(host, @"nowplaying-npv-media-trimmer-navigation-button", &kTrimmerKey);
-    SGRPlayerVanish(trimmer);
-    SGRPlayerVanish(arrangedAround(trimmer, host));
-    // "From <friend>" on a track a friend shared sits in the middle of the row, over Connect, which the
-    // row moves there; the Music app has no such chip.
-    UIView *sharedBy = SGRFindByIdentifier(host, @"Components.UI.SharedByChip", &kSharedByKey);
-    SGRPlayerVanish(sharedBy);
-    SGRPlayerVanish(arrangedAround(sharedBy, host));
+    SGRVanish(trimmer);
+    SGRVanish(arrangedAround(trimmer, host));
+    UIView *sharedBy = sharedBySlot(self, row) ?: SGRFindByIdentifier(host, @"Components.UI.SharedByChip", &kSharedByKey);
+    SGRVanish(sharedBy);
+    if (sharedBy.superview != row) SGRVanish(arrangedAround(sharedBy, host));
 
-    SGRGlyphButton *lyrics = lyricsGlyphIn(host);
-    lyrics.bounds = CGRectMake(0, 0, 44, 44);
-    lyrics.center = CGPointMake(round(width * (rtl ? kTrailing : kLeading)), middleY);
+    UIView *queue = SGRFindByIdentifier(host, @"QueueButtonNowPlaying", &kQueueKey);
+    CGPoint queueMiddle = CGPointMake(CGRectGetMidX(queue.bounds), CGRectGetMidY(queue.bounds));
+    CGFloat rowY = queue.window ? round([queue convertPoint:queueMiddle toView:host].y) : middleY;
+    SGRGlyphButton *lyrics = SGRPlayerLyricsGlyphIn(host);
+    lyrics.bounds = CGRectMake(0, 0, kFooterPlatter, kFooterPlatter);
+    lyrics.center = CGPointMake(round(width * (rtl ? kTrailing : kLeading)), rowY);
     SGRPlayerLyricsChanged();
 
     UIView *connect = SGRFindByIdentifier(host, @"Components.ConnectButtonOutputSwitcher", &kConnectKey);
-    // The unit lays out before Connect has sized its glyph, the first time the player opens: Connect is laid
-    // out first so the glyph is there to move to the middle. Should it still be missing, Connect stays where
-    // Spotify put it, since centering the whole control would leave the glyph well off the middle, and the unit
-    // looks again on the next turn of the run loop.
-    [connect layoutIfNeeded];
-    UIView *glyph = connectGlyphIn(connect);
-    static NSUInteger lookedAgain;   // a Connect with no glyph at all is left alone after this many
-    if (glyph) lookedAgain = 0;
-    if (connect && !glyph && lookedAgain++ < 20) {
-        __weak UIView *weakHost = host;
-        dispatch_async(dispatch_get_main_queue(), ^{ [weakHost setNeedsLayout]; });
-    }
-    // The name is a MarqueeLabel on the phone's speaker and a plain Encore label on AirPods; Connect holds
-    // nothing else that draws text.
-    SGForEachView(connect, ^(UIView *view) {
-        if ([view isKindOfClass:UILabel.class] || [NSStringFromClass(view.class) containsString:@"MarqueeLabel"]) SGRPlayerVanish(view);
-    });
+    UIView *glyph = SGRPlayerConnectGlyphIn(host, connect);
     CGFloat connectFrom = glyph ? moveTo(arrangedAround(connect, host), glyph, CGPointMake(CGRectGetMidX(glyph.bounds), CGRectGetMidY(glyph.bounds)), host, round(width * kMiddle)) : -1;
 
-    UIView *queue = SGRFindByIdentifier(host, @"QueueButtonNowPlaying", &kQueueKey);
+    UIView *queueIcon = SGRFindByIdentifier(queue, @"Encore.IconView", &kQueueIconKey);
+    standInForQueue((SPTEncoreIconView *)queueIcon);
     CGFloat queueX = round(width * (rtl ? kLeading : kTrailing));
-    CGFloat queueFrom = moveTo(arrangedAround(queue, host), queue, CGPointMake(CGRectGetMidX(queue.bounds), CGRectGetMidY(queue.bounds)), host, queueX);
-    if (SGRPlayerQueueStyle() == SGRPlayerQueueStyleMusic) {
-        SGRPlayerVanish(queue);
-        SGRPlayerVanish(arrangedAround(queue, host));
-        SGRGlyphButton *queueGlyph = objc_getAssociatedObject(host, &kQueueGlyphKey);
-        if (!queueGlyph) {
-            queueGlyph = [SGRGlyphButton buttonWithSymbol:@"list.bullet" pointSize:kLyricsGlyphSize title:@"Queue"];
-            queueGlyph.accessibilityIdentifier = @"retrine.player.queue";
-            queueGlyph.onTap = ^{ SGRPlayerToggleQueuePage(); };
-            objc_setAssociatedObject(host, &kQueueGlyphKey, queueGlyph, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-        if (queueGlyph.superview != host) [host addSubview:queueGlyph];
-        queueGlyph.bounds = CGRectMake(0, 0, 44, 44);
-        queueGlyph.center = CGPointMake(queueX, middleY);
-        sg_queueGlyph = queueGlyph;
-        SGRPlayerLyricsChanged();
-    }
+    CGFloat queueFrom = moveTo(arrangedAround(queue, host), queue, queueMiddle, host, queueX);
+    placeQueueGlyph(host, arrangedAround(queue, host), CGPointMake(queueX, rowY));
 
-    lowerRow(host);
-    coverConnect(arrangedAround(connect, host), glyph);
+    SGRPlayerLowerRow(host);
+    SGRPlayerCoverConnect(arrangedAround(connect, host), glyph);
+
+    if (connect && glyph) SGRPressGlyph(connect, glyph, host, kFooterPlatter, SGRPressScale);
+    UIView *queueGlyph = queueIcon ?: connectGlyphIn(queue);
+    if (queue) SGRPressGlyph(queue, queueGlyph ?: queue, host, kFooterPlatter, queueGlyph ? SGRPressScale : 0);
 
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        SGLog(@"redesign player: footer lyrics at %.0f, connect %.0f (%@) to %.0f, queue %.0f to %.0f, share %@", lyrics.center.x,
-              connectFrom, glyph ? @"glyph" : @"button", round(width * kMiddle), queueFrom, round(width * (rtl ? kLeading : kTrailing)), share ? @"gone" : @"not found");
+        SGLog(@"redesign player: footer lyrics at %.0f,%.0f (unit middle %.0f), connect %.0f (%@) to %.0f, queue %.0f to %.0f, share %@", lyrics.center.x, lyrics.center.y, middleY,
+              connectFrom, glyph ? @"glyph" : @"button", round(width * kMiddle), queueFrom, queueX, share ? @"gone" : @"not found");
     });
 }
 %end
@@ -398,18 +601,74 @@ static void lowerRow(UIView *row) {
     if (!SGRedesignedUI()) return;
     %init;
     SGRequireClasses(@[@"_TtC20NowPlaying_ModesImpl18FooterElementsUnit",
+                       @"SPTEncoreIconView",
                        @"_TtC21NowPlaying_ScrollImpl27NPVBackgroundViewController"]);
     sg_footerStateWatcher = [SGRFooterStateWatcher new];
     SGAddPlayerStateObserver(sg_footerStateWatcher);
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-    for (NSNotificationName name in @[UIApplicationDidBecomeActiveNotification, NSUserDefaultsDidChangeNotification]) {
-        [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            updatePlayerIdleTimer();
-            if (name == UIApplicationDidBecomeActiveNotification) {
-                refreshFooter();
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)),
-                               dispatch_get_main_queue(), ^{ refreshFooter(); });
+    [center addObserverForName:SGRConnectEntityChanged object:nil queue:nil usingBlock:^(NSNotification *note) {
+        if (!routeNotificationActive()) return;
+        if (NSThread.isMainThread) requestRoute(YES);
+        else dispatch_async(dispatch_get_main_queue(), ^{ requestRoute(YES); });
+    }];
+    [center addObserverForName:SGRAppleProductChangedNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        if (!routeNotificationActive()) return;
+        requestRoute(YES);
+    }];
+    [center addObserverForName:SGRAppleProductResetNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        if (!routeNotificationActive()) return;
+        if (sg_routeOwner.window || sg_sheet) requestRoute(YES);
+    }];
+    for (NSString *name in @[UIApplicationWillResignActiveNotification, UIApplicationDidEnterBackgroundNotification]) {
+        [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+            atomic_store(&sg_routeActive, NO);
+            if (atomic_exchange(&sg_backgrounded, YES)) return;
+            void (^stop)(void) = ^{
+                ++sg_routeGeneration;
+                ++sg_holdTicket;
+                SGRAppleProductsInvalidate();
+                SGRAppleProductsStop();
+            };
+            if (NSThread.isMainThread) stop();
+            else dispatch_async(dispatch_get_main_queue(), stop);
+        }];
+    }
+    [center addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        if (!atomic_load(&sg_backgrounded)) return;
+        for (SGRGlyphButton *button in sg_routeButtons.allObjects) [button.superview setNeedsLayout];
+    }];
+    for (NSString *name in @[AVAudioSessionRouteChangeNotification, SGPlayerPlaybackLocationDidChangeNotification,
+                             UIApplicationDidBecomeActiveNotification, @"MPAVRoutingControllerActiveSystemRouteDidChangeNotification",
+                             NSUserDefaultsDidChangeNotification]) {
+        [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+            BOOL foreground = [note.name isEqual:UIApplicationDidBecomeActiveNotification];
+            if (foreground) {
+                atomic_store(&sg_backgrounded, NO);
+                if (NSThread.isMainThread) routeActive();
+                else atomic_store(&sg_routeActive, YES);
+            } else if (![note.name isEqual:NSUserDefaultsDidChangeNotification]) {
+                if (!routeNotificationActive()) return;
+                BOOL unchanged = NO;
+                if ([note.name isEqual:AVAudioSessionRouteChangeNotification] &&
+                    [note.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue] == AVAudioSessionRouteChangeReasonRouteConfigurationChange) {
+                    AVAudioSessionRouteDescription *previous = note.userInfo[AVAudioSessionRouteChangePreviousRouteKey];
+                    AVAudioSessionPortDescription *before = previous.outputs.firstObject;
+                    AVAudioSessionPortDescription *now = AVAudioSession.sharedInstance.currentRoute.outputs.firstObject;
+                    unchanged = before.portType.length && [before.portType isEqual:now.portType] &&
+                                before.UID.length && [before.UID isEqual:now.UID];
+                }
+                if (!unchanged) SGRAppleProductsInvalidate();
             }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                updatePlayerIdleTimer();
+                if (foreground) {
+                    refreshFooter();
+                    for (SGRGlyphButton *button in sg_routeButtons.allObjects) [button.superview setNeedsLayout];
+                }
+                if ([note.name isEqual:NSUserDefaultsDidChangeNotification]) return;
+                if (!foreground || sg_routeOwner.window || sg_sheet) requestRoute(YES);
+                else if (sg_connectDrawDeferred) SGRPlayerRefreshConnect();
+            });
         }];
     }
 }

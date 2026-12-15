@@ -85,8 +85,22 @@ static BOOL fieldHeld(void) {
     return SGPlayerState().isPaused || SGRPlayerMotionShowing() || SGRPlayerVisualiserShowing();
 }
 
+static BOOL sg_inkHidden;
+
 void SGRPlayerHoldField(void) {
-    sg_field.motionHeld = fieldHeld();
+    BOOL held = fieldHeld();
+    sg_field.motionHeld = held;
+    if (sg_field && !sg_inkHidden) {
+        SGRBackdropInkSetSource(sg_field, !held);
+    }
+}
+
+void SGRPlayerInkHidden(BOOL hidden) {
+    if (sg_inkHidden == hidden) return;
+    sg_inkHidden = hidden;
+    if (sg_field) {
+        SGRBackdropInkSetSource(hidden ? nil : sg_field, !hidden && !fieldHeld());
+    }
 }
 
 #pragma mark - the field

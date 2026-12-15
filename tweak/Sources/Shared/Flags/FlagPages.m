@@ -2,6 +2,23 @@
 #import "Settings/SGModPage.h"
 #import "Flags.h"
 
+static int compareKey(const void *key, const void *def) {
+    return strcmp(key, ((const SGFlagDef *)def)->key);
+}
+
+static NSArray<SGModSection *> *known(NSArray<SGModSection *> *sections) {
+    NSMutableArray<SGModSection *> *kept = [NSMutableArray array];
+    for (SGModSection *section in sections) {
+        NSIndexSet *rows = [section.rows indexesOfObjectsPassingTest:^BOOL(SGModRow *row, NSUInteger i, BOOL *stop) {
+            return !row.flag || (SGFlagCount && bsearch(row.key.UTF8String, SGFlagTable, SGFlagCount, sizeof *SGFlagTable, compareKey));
+        }];
+        if (!rows.count) continue;
+        section.rows = [section.rows objectsAtIndexes:rows];
+        [kept addObject:section];
+    }
+    return kept;
+}
+
 static UIViewController *martiniPage(void) {
     return [[SGModPage alloc] initWithTitle:@"AI Chat (Martini)" intro:SGRestartNote sections:@[
         SGSection(@"On Home", @[
@@ -47,4 +64,11 @@ UIViewController *SGLabsPage(void) {
             SGFlagRow(@"Several reactions", @"ios-feature-comments.enable_multi_reactions"),
         ]),
     ] footer:nil];
+}
+
+SGModSection *SGDJLabsSection(void) {
+    return known(@[SGSection(SGL(@"settings.labs.title", @"Labs"), @[
+        SGFlagRow(SGL(@"settings.labs.dj_auto_mix.title", @"Auto mix"), @"ios-playlistcuration-mats.auto_mix_enabled_for_dj"),
+        SGFlagRow(SGL(@"settings.labs.dj_auto_mix_menu.title", @"Auto mix in the context menu"), @"ios-playlistcuration-mats.dj_auto_mix_context_menu_enabled"),
+    ])]).firstObject;
 }
