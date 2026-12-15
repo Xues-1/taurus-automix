@@ -1,10 +1,5 @@
 #import "SGRHeaderClip.h"
-#if __has_include("SGRAnimatedCovers.h")
 #import "SGRAnimatedCovers.h"
-#define SGR_HAS_ANIMATED_COVERS 1
-#else
-#define SGR_HAS_ANIMATED_COVERS 0
-#endif
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
 
@@ -86,7 +81,11 @@ static char kReplica, kFrame;
     CMTime _savedTime;
     CGSize _videoSize;
     NSUInteger _generation;
+    BOOL _visible;
+    BOOL _active;
     BOOL _mayPlay;
+    BOOL _restoreFailed;
+    BOOL _recoveredRestore;
 }
 
 static CGSize videoDisplaySize(AVPlayerItem *item) {
@@ -164,12 +163,11 @@ static CGSize videoDisplaySize(AVPlayerItem *item) {
     _replica = nil;
     _looper = nil;
     _player = nil;
-#if SGR_HAS_ANIMATED_COVERS
     if (_claim) { [SGRExtraCovers() claim:_claim active:NO]; _claim = nil; }
-#endif
 }
 
 - (void)invalidate {
+    _visible = _active = _mayPlay = _restoreFailed = _recoveredRestore = NO;
     [self discardGraph];
     [_layer removeFromSuperlayer];
 }
@@ -225,6 +223,8 @@ static CGImageRef displayImage(CGImageRef raw, AVPlayerItem *item) CF_RETURNS_RE
     _layer.contents = (__bridge id)still;
     if (_alignTop) [self layoutMedia];
     _savedTime = still ? pts : kCMTimeInvalid;
+    _restoreFailed = NO;
+    _recoveredRestore = NO;
     if (still) CGImageRelease(still);
     else {
         [_layer removeAnimationForKey:@"fade"];
@@ -241,6 +241,8 @@ static CGImageRef displayImage(CGImageRef raw, AVPlayerItem *item) CF_RETURNS_RE
 
 - (void)revealWhenReady {
     if (!_video || !_video.readyForDisplay || _video.opacity == 1) return;
+    // Keep a held saved frame visible instead of cutting to a fresh recovery's frame zero during a hold.
+    if (_layer.contents && !CMTIME_IS_NUMERIC(_savedTime) && !_mayPlay) return;
     BOOL entrance = !_layer.contents;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
@@ -253,9 +255,22 @@ static CGImageRef displayImage(CGImageRef raw, AVPlayerItem *item) CF_RETURNS_RE
     // another transaction to install the AV surface after readiness; never
     // trade away its backing image in the transaction that exposes it.
     _savedTime = kCMTimeInvalid;
+    _restoreFailed = NO;
+    _recoveredRestore = NO;
     if (entrance) _appearance(YES, YES);
     [CATransaction commit];
     [self syncPlayback];
+}
+
+- (void)startGraph {
+    _claim = [NSObject new];
+    [SGRExtraCovers() claim:_claim active:YES];
+    _player = [AVQueuePlayer new];
+    _player.muted = YES;
+    _player.preventsDisplaySleepDuringVideoPlayback = NO;
+    _player.automaticallyWaitsToMinimizeStalling = NO;
+    _looper = [AVPlayerLooper playerLooperWithPlayer:_player templateItem:[AVPlayerItem playerItemWithURL:_file]];
+    [_player addObserver:self forKeyPath:@"currentItem" options:NSKeyValueObservingOptionInitial context:&kReplica];
 }
 
 // A restored layer is *new and first attached after exact seek completion*.
@@ -290,7 +305,22 @@ static CGImageRef displayImage(CGImageRef raw, AVPlayerItem *item) CF_RETURNS_RE
         dispatch_async(dispatch_get_main_queue(), ^{
             SGRHeaderClip *clip = weakSelf;
             if (!clip || clip->_generation != generation || clip->_player.currentItem != clip->_replica) return;
-            if (finished) [clip attachVideo]; else [clip discardGraph];
+            if (finished) {
+                clip->_restoreFailed = NO;
+                clip->_recoveredRestore = NO;
+                [clip attachVideo];
+                return;
+            }
+            if (clip->_visible && clip->_active && clip->_mayPlay && !clip->_recoveredRestore) {
+                clip->_restoreFailed = NO;
+                clip->_recoveredRestore = YES;
+                clip->_savedTime = kCMTimeInvalid;
+                [clip discardGraph];
+                [clip startGraph];
+                return;
+            }
+            clip->_restoreFailed = YES;
+            [clip discardGraph];
         });
     }];
 }
@@ -308,8 +338,12 @@ static CGImageRef displayImage(CGImageRef raw, AVPlayerItem *item) CF_RETURNS_RE
 }
 
 - (void)updateVisible:(BOOL)visible active:(BOOL)active mayPlay:(BOOL)mayPlay {
+    _visible = visible;
+    _active = active;
     _mayPlay = mayPlay && visible && active;
     if (!visible) {
+        _restoreFailed = NO;
+        _recoveredRestore = NO;
         if (!_player) return;
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
@@ -319,20 +353,14 @@ static CGImageRef displayImage(CGImageRef raw, AVPlayerItem *item) CF_RETURNS_RE
         [CATransaction commit];
         return;
     }
+    if (_restoreFailed && _mayPlay && !_recoveredRestore) {
+        _restoreFailed = NO;
+        _recoveredRestore = YES;
+        _savedTime = kCMTimeInvalid;
+    }
     // A hold needs a static frame, not a running clock. A saved frame
     // already provides it; otherwise prepare the first frame paused.
-    if (!_player && active && (_mayPlay || !_layer.contents)) {
-#if SGR_HAS_ANIMATED_COVERS
-        _claim = [NSObject new];
-        [SGRExtraCovers() claim:_claim active:YES];
-#endif
-        _player = [AVQueuePlayer new];
-        _player.muted = YES;
-        _player.preventsDisplaySleepDuringVideoPlayback = NO;
-        _player.automaticallyWaitsToMinimizeStalling = NO;
-        _looper = [AVPlayerLooper playerLooperWithPlayer:_player templateItem:[AVPlayerItem playerItemWithURL:_file]];
-        [_player addObserver:self forKeyPath:@"currentItem" options:NSKeyValueObservingOptionInitial context:&kReplica];
-    }
+    if (!_player && active && (_mayPlay || !_layer.contents)) [self startGraph];
     [self revealWhenReady];
     [self syncPlayback];
 }
