@@ -5,15 +5,7 @@
 #import "SpeedPitch.h"
 #import <objc/message.h>
 
-// Phase 2 stub until Phase 4 ports Shared/AlbumQueue.
-@interface SGAlbumQueueNotice : NSObject
-+ (void)showIn:(UIWindow *)window title:(NSString *)title detail:(NSString *)detail symbol:(NSString *)symbol;
-@end
-@implementation SGAlbumQueueNotice
-+ (void)showIn:(UIWindow *)window title:(NSString *)title detail:(NSString *)detail symbol:(NSString *)symbol {
-    SGLog(@"dj notice: %@%@", title ?: @"", detail.length ? [NSString stringWithFormat:@" — %@", detail] : @"");
-}
-@end
+#import "Shared/AlbumQueue/AlbumQueueNotice.h"
 #import <os/lock.h>
 #import <stdatomic.h>
 
