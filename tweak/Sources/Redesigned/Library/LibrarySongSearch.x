@@ -32,7 +32,6 @@ static char kControllerKey;
     _resultsView.onSelectTrack = ^(SGRLibraryTrack *track) {
         if (track.uri.length) SGOpenSpotifyURI([NSURL URLWithString:track.uri]);
     };
-    __weak typeof(self) weakSelf = self;
     _resultsView.onSeeAll = ^(NSArray<SGRLibraryTrack *> *matches, NSString *query) {
         SGRLibrarySongSearchAllController *vc = [[SGRLibrarySongSearchAllController alloc] initWithMatches:matches query:query];
         UIViewController *top = SGTopControllerInWindow(SGAppWindow(), nil, nil);
