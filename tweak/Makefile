@@ -12,6 +12,7 @@ TWEAK_NAME := spotifyglass
 spotifyglass_FILES := $(shell find Sources -name '*.m' -o -name '*.mm' -o -name '*.x' -o -name '*.swift' | sort)
 spotifyglass_SWIFT_BRIDGING_HEADER := Sources/Shared/Player/SongMenuURI.h
 spotifyglass_CFLAGS := -fobjc-arc -ISources -DSG_VERSION=\"$(SG_VERSION)\"
+spotifyglass_CCFLAGS := -std=c++17
 spotifyglass_FRAMEWORKS := UIKit QuartzCore UniformTypeIdentifiers PhotosUI Vision MediaPlayer CoreImage AudioToolbox AVFoundation AVKit CoreMedia CoreVideo ImageIO CoreHaptics Accelerate Network CoreML CoreMotion CoreText NaturalLanguage Metal
 
 spotifyglass_LOGOS_DEFAULT_GENERATOR := internal
