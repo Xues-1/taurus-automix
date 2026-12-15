@@ -15,6 +15,9 @@ private func fieldValue<T>(_ value: T, _ type: Any.Type, _ index: Int,
                            _ label: UnsafeMutablePointer<UnsafePointer<CChar>?>,
                            _ free: UnsafeMutablePointer<FreeLabel?>) -> Any
 
+private protocol OptionalField { static var wrapped: Any.Type { get } }
+extension Optional: OptionalField { fileprivate static var wrapped: Any.Type { Wrapped.self } }
+
 @objc(SGStoredField)
 final class SGStoredField: NSObject {
     private typealias Location = (Any.Type, Int, Any.Type)
@@ -66,5 +69,48 @@ final class SGStoredField: NSObject {
         let result = fieldValue(value, owner, index, &label, &free)
         defer { free?(label) }
         return result
+    }
+
+    @objc(contentURLOn:)
+    static func contentURL(on holder: AnyObject) -> NSURL? {
+        guard let stored = child(holder, "content") else { return nil }
+        let optional = Mirror(reflecting: stored)
+        guard optional.displayStyle == .optional, let content = optional.children.first?.value else { return nil }
+        let value = Mirror(reflecting: content)
+        guard value.displayStyle == .enum, let payload = value.children.first, payload.label == "url",
+              let url = payload.value as? URL else { return nil }
+        return url as NSURL
+    }
+
+    // Swift UIView? fields have an empty Objective-C ivar encoding. An empty encoding
+    // alone must never authorize object_getIvar, even if the slot still has the old name.
+    @objc(supportsField:on:ofClass:)
+    static func supports(_ name: String, on object: AnyObject, of expected: AnyClass) -> Bool {
+        guard let ivar = class_getInstanceVariable(type(of: object), name),
+              let encoding = ivar_getTypeEncoding(ivar) else { return false }
+        if UInt8(bitPattern: encoding.pointee) == UInt8(ascii: "@") { // @"Class" in Objective-C owners
+            let declaration = String(cString: encoding)
+            guard declaration.hasPrefix("@\""), declaration.hasSuffix("\""),
+                  let cls = NSClassFromString(String(declaration.dropFirst(2).dropLast())) as? NSObject.Type
+            else { return false }
+            return cls.isSubclass(of: expected)
+        }
+        guard encoding.pointee == 0, let (_, _, type) = locate(object, name) else { return false }
+        let base = (type as? OptionalField.Type)?.wrapped ?? type
+        return (base as? NSObject.Type)?.isSubclass(of: expected) == true
+    }
+
+    @objc(field:on:ofClass:)
+    static func objectField(_ name: String, on object: AnyObject, of expected: AnyClass) -> NSObject? {
+        guard let ivar = class_getInstanceVariable(type(of: object), name),
+              let encoding = ivar_getTypeEncoding(ivar) else { return nil }
+        let value: NSObject?
+        if UInt8(bitPattern: encoding.pointee) == UInt8(ascii: "@") {
+            value = object_getIvar(object, ivar) as? NSObject
+        } else {
+            guard encoding.pointee == 0 else { return nil }
+            value = child(object, name) as? NSObject
+        }
+        return value?.isKind(of: expected) == true ? value : nil
     }
 }

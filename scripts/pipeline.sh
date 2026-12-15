@@ -164,6 +164,17 @@ fi
 echo "==> adding the alternate app icons"
 # A failure leaves the IPA as it was, without them; Mod > App icon then does not show.
 bash "$ROOT/scripts/app-icons.sh" "$OUT" || echo "    the app icons failed: building without them"
+if compgen -G "$ROOT/icons/*.png" >/dev/null; then
+  ICON_WORK="$(mktemp -d)"
+  unzip -q "$OUT" "${APP_DIR}Info.plist" -d "$ICON_WORK"
+  if bash "$ROOT/scripts/add-icons.sh" "$ICON_WORK/$APP_DIR"; then
+    OUT_ABS="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
+    (cd "$ICON_WORK" && zip -q "$OUT_ABS" "${APP_DIR}Info.plist" "${APP_DIR}"*.png)
+  else
+    echo "    the PNG app icons failed: building without them"
+  fi
+  rm -rf "$ICON_WORK"
+fi
 
 if [ -n "${EXT_DIR:-}" ]; then
   echo "==> adding the Live Activity intents to Spotify's App Intents metadata"

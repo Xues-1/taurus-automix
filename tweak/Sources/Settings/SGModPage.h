@@ -80,4 +80,6 @@ SGModSection *SGNotedSection(NSString *title, NSArray<SGModRow *> *rows, NSStrin
 // Gives a row its leading symbol, drawn on a tile unless the row has a colour of its own.
 SGModRow *SGWithSymbol(SGModRow *row, NSString *symbol);
 static inline SGModRow *SGWithNew(SGModRow *row, NSString *identifier) { (void)identifier; return row; }
+static inline SGModRow *SGSearchIdentified(SGModRow *row, NSString *identifier) { (void)identifier; return row; }
+static inline SGModRow *SGSearchKeywords(SGModRow *row, NSString *keywords) { (void)keywords; return row; }
 UIColor *SGColorRGB(NSInteger rgb);

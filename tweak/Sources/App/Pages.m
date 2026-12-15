@@ -11,6 +11,7 @@
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
 #import "Shared/Fonts/Fonts.h"
 #import "Shared/ListeningStats/ListeningStats.h"
+#import "Shared/PlanLabel/PlanLabel.h"
 #import "Shared/Lossless/SGLossless.h"
 #import "Shared/Flags/Flags.h"
 #import "Shared/Player/PlayerSettings.h"
@@ -108,6 +109,7 @@ UIViewController *SGAppearanceSettingsPage(void) {
         [rows addObjectsFromArray:SGAppFontRows()];
     }
     [rows addObject:sidebarBadgeTextRow()];
+    [rows addObject:SGPlanLabelRow()];
     SGModSection *section = SGNotedSection(nil, rows, @"Some changes apply after you restart Spotify.");
     return [[SGModPage alloc] initWithTitle:@"Appearance" intro:nil sections:@[section] footer:nil];
 }
