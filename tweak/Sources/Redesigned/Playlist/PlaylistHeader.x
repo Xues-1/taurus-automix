@@ -511,10 +511,11 @@ static NSString *playlistURI(UIView *page, UIView *root, id model, UIView *more)
 #if __has_include("Shared/AlbumQueue/AlbumQueue.h")
     if (![identifier hasPrefix:SGAlbumQueueButtonPrefix]) return nil;
     NSString *uri = [@"spotify:playlist:" stringByAppendingString:[identifier substringFromIndex:SGAlbumQueueButtonPrefix.length]];
+    return SGSpotifyValidURI(uri, @"playlist") ? uri : nil;
 #else
+    (void)identifier;
     return nil;
 #endif
-    return SGSpotifyValidURI(uri, @"playlist") ? uri : nil;
 }
 
 // The name on the songs liked by one artist: the page's big label. Not the first text of the block, which is the
