@@ -1,4 +1,5 @@
 // Labs: Spotify's flags for features it built and did not ship; every row forces one flag.
+#import "Core/SGLocalize.h"
 #import "Settings/SGModPage.h"
 #import "Flags.h"
 
