@@ -4,6 +4,8 @@
 @interface SGPage : UITableViewController
 @end
 
+extern void (^SGSettingsBarLayout)(SGPage *page);
+
 // Registers SGPage as one of Spotify's pages; called once, from the settings hook's %ctor.
 void SGRegisterPages(void);
 // Pushes the page if it can go on Spotify's stack, presents it otherwise.

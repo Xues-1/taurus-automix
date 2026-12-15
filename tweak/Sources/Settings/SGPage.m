@@ -4,6 +4,7 @@
 
 
 static BOOL sg_pagesConform;
+void (^SGSettingsBarLayout)(SGPage *page);
 
 @implementation SGPage
 
@@ -14,6 +15,16 @@ static BOOL sg_pagesConform;
     self.tableView.backgroundColor = SGPageBackground();
     self.tableView.separatorColor = [UIColor colorWithWhite:1 alpha:0.1];
     self.tableView.sectionHeaderTopPadding = 0;
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    if (SGSettingsBarLayout) SGSettingsBarLayout(self);
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (SGSettingsBarLayout) SGSettingsBarLayout(self);
 }
 
 - (NSString *)spt_pageIdentifier {
