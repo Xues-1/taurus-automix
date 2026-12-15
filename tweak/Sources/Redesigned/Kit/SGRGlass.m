@@ -212,6 +212,12 @@ UIView *SGRGlassCapsuleInside(UIView *control, const void *key, CGSize size, BOO
     return shape;
 }
 
+UIView *SGRGlassInsideAt(UIView *control, const void *key, CGFloat side, CGPoint center) {
+    UIView *shape = SGRGlassCapsuleInside(control, key, CGSizeMake(side, side), NO);
+    if (shape && !CGPointEqualToPoint(shape.center, center)) shape.center = center;
+    return shape;
+}
+
 UIView *SGRGlassInside(UIView *control, const void *key, CGFloat side) {
     return SGRGlassCapsuleInside(control, key, CGSizeMake(side, side), NO);
 }
