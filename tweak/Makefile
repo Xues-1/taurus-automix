@@ -21,6 +21,7 @@ SG_AUDIO := ../vendor/audio
 spotifyglass_OBJ_FILES := $(SG_AUDIO)/build/ios/libsgaudio.a
 Sources/Shared/AudioEffects/SGDSPCrossfeed.m_CFLAGS := -isystem $(SG_AUDIO)/libbs2b
 Sources/Shared/AudioEffects/SGDSPLiveprog.m_CFLAGS := -isystem $(SG_AUDIO)/wdl/eel2
+Sources/Shared/AutoMix/SGAutoMixDualDeck.mm_CFLAGS += -isystem $(SG_AUDIO)/signalsmith-stretch
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 
