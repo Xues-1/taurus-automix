@@ -1,22 +1,23 @@
+// Home redesign: every card Home keeps is the same Encore button, told apart where it lays out:
+//   id=Shortcut.Card.Home          a shortcut tile 181x48 r=4 that clips, in a ConfigurableUIEventObservingView
+//                                  r=4 (trees/clean/home/01.txt:36-37): the cover radius, continuous, and its
+//                                  picture run across it (HomeTiles.m)
+//   id=Components.UI.HomeCard      a shelf card, its picture Encore.ImageView 149x149 > UIImageView with no radius
+//                                  of its own (10.txt:2280-2286): cut at the cover radius, continuous, over the
+//                                  4pt Spotify bakes into the picture (an artist's round one sits inside it)
+//   in Discovery_MediumDensityCardKit.DJMDCView   the DJ card 370x192 r=8 that clips (01.txt:477-478): the card
+//                                  radius, and without the Beta badge (:503). The transcript Spotify's DJ talks
+//                                  through (Discovery_MediumDensityCardKit.TranscriptView, :500) stays, as it is
+//                                  without the redesign: taken off, the card had nothing to say
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
+#import "Redesigned/Player/Player.h"
 #import "Home.h"
 
 // Below this a card's picture is a glyph or a placeholder, not a cover.
 static const CGFloat kCoverMinWidth = 80;
 
-static char kImageKey, kRetryKey;
-
-BOOL SGRHomeGlassStyle(void) {
-    static BOOL glass;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ glass = SGRedesignedUI() && SGFlag(SGRKeyHomeGlass, YES); });
-    return glass;
-}
-
-SGModRow *SGRHomeStyleRow(void) {
-    return SGWithSymbol(SGSwitchRow(@"Home page", @"Glass playlists and a gradient. Set the first shelf size separately.", SGRKeyHomeGlass), @"house");
-}
+static char kImageKey;
 
 static void roundCorners(UIView *view, CGFloat radius) {
     CALayer *layer = view.layer;
@@ -24,62 +25,21 @@ static void roundCorners(UIView *view, CGFloat radius) {
     if (layer.cornerCurve != kCACornerCurveContinuous) layer.cornerCurve = kCACornerCurveContinuous;
 }
 
-static char kBackingKey;
-
-// Top picks' cards sit on a translucent glass card as a whole: the cover at its top, Spotify's text below.
-static const CGFloat kCardRadius = 26;
-
-static void backing(UIView *card, BOOL large) {
-    UIView *back = objc_getAssociatedObject(card, &kBackingKey);
-    if (!large) { back.hidden = YES; return; }
-    if (!back) {
-        back = [UIView new];
-        back.userInteractionEnabled = NO;
-        back.accessibilityElementsHidden = YES;
-        back.backgroundColor = [UIColor colorWithWhite:1 alpha:0.14];
-        back.layer.cornerCurve = kCACornerCurveContinuous;
-        back.layer.borderWidth = 1;
-        back.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.14].CGColor;
-        objc_setAssociatedObject(card, &kBackingKey, back, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    if (back.superview != card) [card insertSubview:back atIndex:0];
-    back.hidden = NO;
-    if (!CGRectEqualToRect(back.frame, card.bounds)) back.frame = card.bounds;
-    if (back.layer.cornerRadius != kCardRadius) back.layer.cornerRadius = kCardRadius;
-}
-
-// A large card's text sits a little in from the glass card's edges, rather than on them.
-static const CGFloat kTextInset = 10;
-
-static void centerText(UIView *card, UIView *holder, BOOL large) {
-    SGForEachView(card, ^(UIView *v) {
-        if (![v isKindOfClass:UILabel.class] || [v isDescendantOfView:holder]) return;
-        CGFloat shift = large ? kTextInset : 0;
-        if (v.transform.tx == shift) return;
-        v.transform = CGAffineTransformMakeTranslation(shift, 0);
-    });
-}
-
 static void roundCover(UIView *card) {
     UIView *holder = SGRFindByIdentifier(card, @"Encore.ImageView", &kImageKey);
     if (holder.bounds.size.width < kCoverMinWidth) return;
-    BOOL glass = SGRHomeGlassStyle();
-    BOOL large = glass && SGRHomeShelfIsLarge(card);
-    if (glass) backing(card, large);
-    if (glass) centerText(card, holder, large);
     for (UIView *sub in holder.subviews) {
         if (![sub isKindOfClass:UIImageView.class]) continue;
-        roundCorners(sub, large ? kCardRadius : SGRRadiusCover);
-        CACornerMask corners = large ? (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner) : (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner);
-        if (sub.layer.maskedCorners != corners) sub.layer.maskedCorners = corners;
+        roundCorners(sub, SGRRadiusCover);
         if (!sub.layer.masksToBounds) sub.layer.masksToBounds = YES;
     }
 }
 
+// The badge's own labels are plain UILabels the Kit keeps transparent; the Swift views around them take their alpha
+// again on every pass.
 static void calmDJ(UIView *card) {
     for (UIView *sub in card.subviews) {
-        NSString *name = NSStringFromClass(sub.class);
-        if (![name containsString:@"TranscriptView"] && ![name containsString:@"BetaBadge"]) continue;
+        if (!SGClassNamed(sub.class, @"BetaBadge")) continue;
         if (sub.alpha != 0) sub.alpha = 0;
         sub.accessibilityElementsHidden = YES;
         SGForEachView(sub, ^(UIView *v) {
@@ -88,23 +48,32 @@ static void calmDJ(UIView *card) {
     }
 }
 
+// The button's content (Encore's card, the cover's holder, a tile's row with its playing indicator) is laid out after
+// the button's own pass otherwise; brought up to date now, the styling reads final frames.
+static void settle(UIView *button) {
+    if (!SGRHomeLook() && !SGRHomeShortcutGlass()) return;
+    for (UIView *sub in button.subviews) [sub layoutIfNeeded];
+}
+
 static void style(UIView *button) {
     NSString *identifier = button.accessibilityIdentifier;
+    // Spotify reuses a button across kinds (a tile's became a shelf card on the phone, 2026-10-11): what the other
+    // kind put on it comes off first.
     if ([identifier isEqualToString:@"Shortcut.Card.Home"]) {
-        CGFloat pill = SGRHomeGlassStyle() ? MIN(18, button.bounds.size.height / 2) : SGRRadiusCover;
-        roundCorners(button, pill);
-        if (button.superview.layer.cornerRadius > 0) roundCorners(button.superview, pill);
+        SGRHomeContentChanged(button);
+        settle(button);
+        SGRHomeStyleLargeCard(button);
+        CGFloat radius = SGRHomeShortcutGlass() ? SGRHomeTileRadius : SGRRadiusCover;
+        roundCorners(button, radius);
+        if (button.superview.layer.cornerRadius > 0) roundCorners(button.superview, radius);
         SGRHomeStyleTile(button);
-        // The first pass can come before the tile has its size: lay it out once more a moment later.
-        if (SGRHomeGlassStyle() && !objc_getAssociatedObject(button, &kRetryKey)) {
-            objc_setAssociatedObject(button, &kRetryKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            __weak UIView *weak = button;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weak setNeedsLayout]; });
-        }
         return;
     }
     if ([identifier isEqualToString:@"Components.UI.HomeCard"]) {
-        roundCover(button);
+        SGRHomeContentChanged(button);
+        settle(button);
+        SGRHomeUnstyleTile(button);
+        if (!SGRHomeStyleLargeCard(button)) roundCover(button);
         return;
     }
     static Class dj;
@@ -113,7 +82,7 @@ static void style(UIView *button) {
         roundCorners(button, SGRRadiusCard);
         calmDJ(button);
         static dispatch_once_t once;
-        dispatch_once(&once, ^{ SGLog(@"redesign home: DJ card at the card radius, transcript gone"); });
+        dispatch_once(&once, ^{ SGLog(@"redesign home: DJ card at the card radius, its Beta badge gone"); });
     }
 }
 
@@ -126,6 +95,155 @@ static void style(UIView *button) {
 }
 %end
 
+// Spotify gives a reused card or tile its new text, and a feed switched by the filter its new cards, without
+// laying the button out again: a label of its own (Encore.Label-internal, the tile title's -internal) given text
+// under a card or tile marks the button, so the next layout pass styles it with the text as it is then. Spotify's
+// SPTEncoreLabel is KVO-observed, so the Kit's per-instance observers cannot take it (SGRRestyle.h).
+static void relayoutButtonAround(UIView *view);
+
+static BOOL isHomeCardLabel(UIView *label) {
+    NSString *identifier = label.accessibilityIdentifier;
+    return [identifier hasSuffix:@"-internal"] || [identifier hasSuffix:@".playback"];
+}
+
+static void retextedUnder(UILabel *label, BOOL ours, NSString *beforeText, NSAttributedString *beforeAttributed) {
+    CFTimeInterval began = SGRHomeProbeBegin();
+    if (ours) {
+        NSString *afterText = label.text;
+        NSAttributedString *afterAttributed = label.attributedText;
+        BOOL sameText = (beforeText == afterText) || [beforeText isEqualToString:afterText];
+        BOOL sameAttributed = (beforeAttributed == afterAttributed) || [beforeAttributed isEqualToAttributedString:afterAttributed];
+        if (!sameText || !sameAttributed) relayoutButtonAround(label);
+    }
+    SGRHomeProbeEnd(SGRHomeProbeLabels, began);
+    if (ours) SGRHomeProbeEnd(SGRHomeProbeLabelsMatched, began);
+}
+
+static void relayoutButtonAround(UIView *label) {
+    static Class backing;
+    if (!backing) backing = NSClassFromString(@"_TtC19LegacyUI_ECMCoreKit31InteractableLayoutBackingButton");
+    UIView *button = label.superview;
+    for (NSUInteger depth = 0; button && depth < 16 && ![button isKindOfClass:backing]; depth++) button = button.superview;
+    if (![button isKindOfClass:backing]) return;
+    NSString *identifier = button.accessibilityIdentifier;
+    if (![identifier isEqualToString:@"Shortcut.Card.Home"] && ![identifier isEqualToString:@"Components.UI.HomeCard"]) return;
+    [button setNeedsLayout];
+    SGRHomeContentChanged(button);
+}
+
+// The hooks the Home look and the shortcuts' glass need (SGRKeyHomeLook, SGRKeyHomeShortcutGlass): none of them install
+// while both are off.
+%group SGRHomeLook
+
+// A shortcut's looping animation keeps the compositor busy even behind a full-screen player.
+// Hold the container, not the animation Spotify replaces as playback changes.
+static Class sg_indicator;
+static NSHashTable<UIView *> *sg_indicators;
+static char kIndicatorWatch, kHeldIndicator;
+static void updateIndicator(UIView *view) {
+    UIWindow *window = view.window;
+    BOOL covered = window && CGRectContainsRect(SGRSettledPlayerRect(window), window.bounds) &&
+        [sg_indicators containsObject:view];
+    BOOL held = objc_getAssociatedObject(view, &kHeldIndicator) != nil;
+    if (covered == held) return;
+    if (covered) {
+        if (view.layer.speed != 1) return;
+        view.layer.speed = 0;
+    } else if (view.layer.speed == 0) view.layer.speed = 1;
+    objc_setAssociatedObject(view, &kHeldIndicator, covered ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+// A whole branch can move between cards (or out of Home) without any of its labels
+// changing superview. Propagate membership on those moves, not on every text write.
+static char kInHomeCard;
+static Class sg_backing;
+static void markCardBranch(UIView *view, BOOL inside) {
+    if ([view isKindOfClass:sg_backing]) {
+        NSString *identifier = view.accessibilityIdentifier;
+        inside = [identifier isEqualToString:@"Shortcut.Card.Home"] || [identifier isEqualToString:@"Components.UI.HomeCard"];
+    }
+    if ((objc_getAssociatedObject(view, &kInHomeCard) != nil) == inside) return;
+    objc_setAssociatedObject(view, &kInHomeCard, inside ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if ([view isKindOfClass:sg_indicator]) {
+        if (inside) {
+            [sg_indicators addObject:view];
+            __weak UIView *weak = view;
+            SGRObserveVisibilityForKey(view, &kIndicatorWatch, ^{ updateIndicator(weak); });
+        } else {
+            SGRObserveVisibilityForKey(view, &kIndicatorWatch, nil);
+            [sg_indicators removeObject:view];
+        }
+        updateIndicator(view);
+    }
+    for (UIView *child in view.subviews) markCardBranch(child, inside);
+}
+
+%hook UIView
+- (void)didMoveToSuperview {
+    %orig;
+    markCardBranch(self, objc_getAssociatedObject(self.superview, &kInHomeCard) != nil);
+}
+%end
+
+%hook _TtC19LegacyUI_ECMCoreKit31InteractableLayoutBackingButton
+- (void)setAccessibilityIdentifier:(NSString *)identifier {
+    %orig;
+    markCardBranch((UIView *)self, NO);
+}
+%end
+
+// The tile's playing indicator comes and goes with what plays, on its own, without the tile laying out: shown or
+// hidden, the tile's pass is asked for again, and HomeTiles.m moves it to the trailing edge or lets the title have
+// the room back.
+%hook _TtC11Home_ECMKit36ShortcutCardHomePlayingIndicatorView
+- (void)setHidden:(BOOL)hidden {
+    BOOL was = ((UIView *)self).hidden;
+    %orig;
+    if (was == hidden) return;
+    CFTimeInterval began = SGRHomeProbeBegin();
+    relayoutButtonAround((UIView *)self);
+    SGRHomeProbeEnd(SGRHomeProbeFrames, began);
+}
+%end
+
+// A new card's labels get their text before the card is in the window, under no button yet: once Spotify's label
+// joins the window under a card or tile, that button is marked, so the pass that styles it sees the labels.
+%hook SPTEncoreLabel
+- (void)didMoveToWindow {
+    %orig;
+    UIView *label = (UIView *)self;
+    if (!label.window) return;
+    CFTimeInterval began = SGRHomeProbeBegin();
+    // Spotify's card and tile text (id Encore.Label, Shortcut.Card.Home.Content.title); the rest of its labels pass.
+    NSString *identifier = label.accessibilityIdentifier;
+    BOOL ours = [identifier isEqualToString:@"Encore.Label"] || [identifier hasSuffix:@".Content.title"];
+    if (ours) relayoutButtonAround(label);
+    SGRHomeProbeEnd(SGRHomeProbeLabels, began);
+    if (ours) SGRHomeProbeEnd(SGRHomeProbeLabelsMatched, began);
+}
+%end
+
+%hook UILabel
+- (void)setText:(NSString *)text {
+    BOOL tracked = objc_getAssociatedObject(self, &kInHomeCard) != nil;
+    BOOL ours = tracked && isHomeCardLabel((UIView *)self);
+    NSString *beforeText = ours ? [self.text copy] : nil;
+    NSAttributedString *beforeAttributed = ours ? [self.attributedText copy] : nil;
+    %orig;
+    if (tracked) retextedUnder(self, ours, beforeText, beforeAttributed);
+}
+- (void)setAttributedText:(NSAttributedString *)text {
+    BOOL tracked = objc_getAssociatedObject(self, &kInHomeCard) != nil;
+    BOOL ours = tracked && isHomeCardLabel((UIView *)self);
+    NSString *beforeText = ours ? [self.text copy] : nil;
+    NSAttributedString *beforeAttributed = ours ? [self.attributedText copy] : nil;
+    %orig;
+    if (tracked) retextedUnder(self, ours, beforeText, beforeAttributed);
+}
+%end
+
+%end   // SGRHomeLook
+
 %ctor {
     if (!SGRedesignedUI()) return;
     %init;
@@ -133,4 +251,15 @@ static void style(UIView *button) {
         @"_TtC19LegacyUI_ECMCoreKit31InteractableLayoutBackingButton",
         @"_TtC30Discovery_MediumDensityCardKit9DJMDCView",
     ]);
+    if (!SGRHomeLook() && !SGRHomeShortcutGlass()) return;
+    sg_backing = NSClassFromString(@"_TtC19LegacyUI_ECMCoreKit31InteractableLayoutBackingButton");
+    NSString *indicator = @"_TtC11Home_ECMKit36ShortcutCardHomePlayingIndicatorView";
+    sg_indicator = NSClassFromString(indicator);
+    sg_indicators = [NSHashTable weakObjectsHashTable];
+    [NSNotificationCenter.defaultCenter addObserverForName:SGRPlayerVisibilityDidChangeNotification object:nil queue:nil
+                                               usingBlock:^(NSNotification *note) {
+        for (UIView *view in sg_indicators.allObjects) updateIndicator(view);
+    }];
+    %init(SGRHomeLook);
+    SGRequireClasses(@[indicator, @"SPTEncoreLabel"]);
 }

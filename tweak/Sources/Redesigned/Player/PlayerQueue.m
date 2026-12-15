@@ -27,19 +27,8 @@
 #import <UIKit/UIGestureRecognizerSubclass.h>
 #import <objc/message.h>
 
-// Phase 2 stubs until Phase 3 ports SGAlbumCovers.
-static NSString *const SGAlbumCoverChanged = @"SGAlbumCoverChanged";
-static NSString *const SGAlbumCoverChangeKindKey = @"kind";
-static NSString *const SGAlbumCoverChangeKeys = @"keys";
-static inline BOOL SGAlbumCoverHasStills(void) { return NO; }
-@interface SGRAnimatedCoversStub : NSObject
-- (BOOL)watch:(UIView *)owner;
-- (void)bind:(UIView *)owner parent:(UIView *)parent frame:(CGRect)frame radius:(CGFloat)radius
-       album:(NSString *)album occurrence:(id)occurrence bar:(BOOL)bar valid:(BOOL (^)(void))valid;
-- (void)forget:(UIView *)owner;
-- (void)changed;
-@end
-static inline SGRAnimatedCoversStub *SGRExtraCovers(void) { return nil; }
+#import "Shared/AnimatedArtwork/SGAlbumCovers.h"
+#import "Redesigned/Kit/SGRAnimatedCovers.h"
 
 static const NSUInteger kMaxRows = 50;
 static const NSUInteger kHistoryRows = 10;

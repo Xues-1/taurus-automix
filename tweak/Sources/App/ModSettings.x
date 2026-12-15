@@ -8,6 +8,8 @@
 #import "Shared/Player/PlayerSettings.h"
 #import "Redesigned/Album/Album.h"
 #import "Redesigned/Artist/Artist.h"
+#import "Redesigned/Home/Home.h"
+#import "Redesigned/Playlist/Playlist.h"
 #import "Redesigned/Lyrics/Sing.h"
 #import "Shared/Sing/SGSingModel.h"
 #import "Shared/Flags/Flags.h"
@@ -255,8 +257,10 @@ static UIViewController *modSettingsPage(void) {
         pageRow(@"Listening stats", @"chart.bar", ^UIViewController *{ return SGListeningStatsPage(); }),
     ]];
     if (SGRedesignedUIStored()) {
+        [parts addObject:pageRow(@"Home", @"house", ^UIViewController *{ return SGRHomeSettingsPage(); })];
         [parts addObject:pageRow(@"Albums", @"square.stack", ^UIViewController *{ return SGRAlbumSettingsPage(); })];
         [parts addObject:pageRow(@"Artists", @"person.2", ^UIViewController *{ return SGRArtistSettingsPage(); })];
+        [parts addObject:pageRow(@"Playlists", @"music.note.list", ^UIViewController *{ return SGRPlaylistSettingsPage(); })];
     }
     else [parts addObject:pageRow(@"Home & Library", @"house", ^UIViewController *{ return SGHomeSettingsPage(); })];
     [parts addObject:pageRow(@"Misc", @"ellipsis.circle", ^UIViewController *{ return miscSettingsPage(); })];

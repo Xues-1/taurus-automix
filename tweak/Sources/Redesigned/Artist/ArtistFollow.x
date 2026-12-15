@@ -1,3 +1,6 @@
+// Whether the user follows the page's artist, read from Spotify's collection state (following saves the
+// artist to the collection) rather than the Follow button, whose only state is its localized title.
+// The provider is the one Spotify's own code uses, kept weakly.
 #import "Core/SGCore.h"
 #import "Artist.h"
 
@@ -42,6 +45,7 @@ static id currentProvider(void) {
     return provider;
 }
 
+%group LegacyPlatform
 %hook SPTCollectionPlatformImplementation
 - (id)initWithCosmosDataLoader:(id)loader isGatedEntityRelationsEnabled:(BOOL)gated {
     id platform = %orig;
@@ -55,6 +59,8 @@ static id currentProvider(void) {
 }
 %end
 
+%end
+
 %hook _TtC23Collection_PlatformImpl22CollectionPlatformImpl
 - (id)stateProvider {
     id provider = %orig;
@@ -63,12 +69,15 @@ static id currentProvider(void) {
 }
 %end
 
+%group MigrationPlatform
 %hook _TtC23Collection_PlatformImpl27CollectionPlatformMigration
 - (id)stateProvider {
     id provider = %orig;
     keepProvider(provider);
     return provider;
 }
+%end
+
 %end
 
 %hook _TtC26AlignedCuration_CommonImpl21ACUCollectionPlatform
@@ -118,12 +127,15 @@ static id currentProvider(void) {
 %end
 
 // The Follow element asks Curation's provider, which wraps the collection one.
+%group CurationProvider
 %hook _TtC21Curation_PlatformImpl30CUPStateProviderImplementation
 - (id)subscribeCollectionStateForURL:(id)url inContext:(id)context completion:(id)completion {
     Ivar ivar = class_getInstanceVariable(object_getClass(self), "collectionPlatformStateProvider");
     if (ivar) keepProvider(object_getIvar(self, ivar));
     return %orig;
 }
+%end
+
 %end
 
 #pragma mark - one subscription per page
@@ -145,6 +157,8 @@ static id currentProvider(void) {
 
 static char kWatchKey;
 
+// The artist the page is for. The artist page's controllers carry no URI, but the header's ⋯ does:
+// Components.UI.ContextMenuButton-<artist id>.
 static NSString *canonicalArtist(NSString *identifier) {
     if (identifier.length != 22) return nil;
     for (NSUInteger i = 0; i < identifier.length; i++) {
@@ -162,6 +176,7 @@ NSString *SGRArtistURI(UIView *page, NSString *moreIdentifier) {
         if (!uri) continue;
         NSString *value = [uri isKindOfClass:NSURL.class] ? [uri absoluteString] : nil;
         if (![value hasPrefix:@"spotify:artist:"]) {
+            // NSURL can escape the artist separator along with a non-ASCII identifier.
             if ([value.stringByRemovingPercentEncoding.lowercaseString hasPrefix:@"spotify:artist:"]) return nil;
             continue;
         }
@@ -174,20 +189,6 @@ NSString *SGRArtistURI(UIView *page, NSString *moreIdentifier) {
     if (![moreIdentifier hasPrefix:prefix]) return nil;
     NSString *button = canonicalArtist([moreIdentifier substringFromIndex:prefix.length]);
     return controller && ![controller isEqual:button] ? nil : button;
-}
-
-static NSURL *artistURI(UIView *page, NSString *moreIdentifier) {
-    for (UIResponder *responder = page; responder; responder = responder.nextResponder) {
-        if (![responder isKindOfClass:UIViewController.class] || ![responder respondsToSelector:@selector(spt_pageURI)]) continue;
-        id uri = [(id)responder performSelector:@selector(spt_pageURI)];
-        if ([uri isKindOfClass:NSURL.class] && [[uri absoluteString] hasPrefix:@"spotify:artist:"]) return uri;
-    }
-    NSString *prefix = @"Components.UI.ContextMenuButton-";
-    if (![moreIdentifier hasPrefix:prefix]) return nil;
-    NSString *identifier = [moreIdentifier substringFromIndex:prefix.length];
-    NSCharacterSet *base62 = [NSCharacterSet alphanumericCharacterSet].invertedSet;
-    if (identifier.length != 22 || [identifier rangeOfCharacterFromSet:base62].location != NSNotFound) return nil;
-    return [NSURL URLWithString:[@"spotify:artist:" stringByAppendingString:identifier]];
 }
 
 static void subscribe(SGRFollowWatch *watch, id provider) {
@@ -219,7 +220,8 @@ BOOL SGRArtistFollowing(UIView *page, NSString *moreIdentifier, BOOL *following,
     if (!page) return NO;
     SGRFollowWatch *watch = objc_getAssociatedObject(page, &kWatchKey);
     if (!watch) {
-        NSURL *uri = artistURI(page, moreIdentifier);
+        NSString *identity = SGRArtistURI(page, moreIdentifier);
+        NSURL *uri = identity ? [NSURL URLWithString:identity] : nil;
         if (!uri) {
             static __weak UIView *loggedPage;
             if (loggedPage != page) {
@@ -243,6 +245,15 @@ BOOL SGRArtistFollowing(UIView *page, NSString *moreIdentifier, BOOL *following,
 
 %ctor {
     if (!SGRedesignedUI()) return;
+    if (class_getInstanceMethod(objc_getClass("SPTCollectionPlatformImplementation"), @selector(stateProvider))) {
+        %init(LegacyPlatform);
+    }
+    if (class_getInstanceMethod(objc_getClass("_TtC23Collection_PlatformImpl27CollectionPlatformMigration"), @selector(stateProvider))) {
+        %init(MigrationPlatform);
+    }
+    if (class_getInstanceMethod(objc_getClass("_TtC21Curation_PlatformImpl30CUPStateProviderImplementation"), @selector(subscribeCollectionStateForURL:inContext:completion:))) {
+        %init(CurationProvider);
+    }
     %init;
     SGRequireClasses(@[@"SPTCollectionPlatformState", @"_TtC23Collection_PlatformImpl35CollectionPlatformStateProviderImpl"]);
 }

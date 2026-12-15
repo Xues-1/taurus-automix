@@ -1,14 +1,17 @@
-// The lock screen's artwork for a song with no moving artwork of its own (LockScreenMotion.x): its cover,
-// sharp, over copies of it blurred and slowly turning, the way the redesign's Fluid field draws the player
-// (Redesigned/Kit/SGRFluid.m, which Shared cannot use). A short 3:4 clip that loops without a seam: every
-// copy sways and drifts through whole cycles over the loop. Core Graphics, Core Image and AVFoundation on
-// the CPU only, since the lock screen asks while Spotify is in the background, so harness/fluid-clip
-// renders the same files on the Mac.
+// A lyric-free breathing clip of an already rendered selected background. The historical Fluid entry
+// points share SGLyricsClip's CPU drawing/encoder at a capped raster and 30 fps; no separate moving-blur
+// renderer remains.
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 
-// The clip's first frame, for the lock screen's preview image. `size` is SGLyricsClipSize's.
-// `coverScale` is the album cover's side as a share of the clip width.
-CGImageRef SGFluidClipFrame(CGImageRef cover, CGSize size, CGFloat coverScale) CF_RETURNS_RETAINED;
-// Writes the loop as H.264 to `file`, replacing it, and returns once it is written; NO if it was not.
-BOOL SGFluidClipWrite(NSURL *file, CGImageRef cover, CGSize size, CGFloat coverScale);
+static const int32_t SGFluidClipFPS = 30;
+static const CGFloat SGFluidClipMaxWidthPixels = 576;
+
+// An exact 3:4 size for the lyric-free backdrop clip, capped at SGFluidClipMaxWidthPixels.
+CGSize SGFluidClipSize(CGFloat pixels);
+// The first frame. `cover` is an already styled backdrop, not the raw album image.
+CGImageRef SGFluidClipFrame(CGImageRef cover, CGSize size) CF_RETURNS_RETAINED;
+// Writes a seamless 4 s / 30 fps breathing loop as H.264, replacing `file` only after completion.
+// `current`, if supplied, is checked between encoder frames; NO cancels without publishing.
+// NULL backdrop returns NO.
+BOOL SGFluidClipWrite(NSURL *file, CGImageRef cover, CGSize size, BOOL (^current)(void));
