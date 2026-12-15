@@ -8,7 +8,6 @@
 #import <objc/runtime.h>
 
 const CGFloat SGRInlineBarsWidth = 14;
-NSNotificationName const SGRAccentDidChangeNotification = @"SGRAccentDidChange";
 NSNotificationName const SGRPlayerVisibilityDidChangeNotification = @"SGRPlayerVisibilityDidChange";
 static char kBars, kVisibility, kSignal;
 static BOOL suspended;
