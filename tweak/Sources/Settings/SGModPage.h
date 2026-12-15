@@ -37,6 +37,8 @@
 @property (nonatomic, copy) BOOL (^readSwitch)(void);
 @property (nonatomic, copy) void (^storeSwitch)(BOOL on);
 @property (nonatomic, copy) NSString *searchKeywords;
+@property (nonatomic, copy) NSString *searchIdentifier;
+@property (nonatomic, copy) BOOL (^checked)(void);
 @property (nonatomic, copy) UIColor *(^swatch)(void);
 @end
 
