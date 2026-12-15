@@ -141,6 +141,8 @@ static void promptForCustomText(void (^onSaved)(void)) {
     [SGTopController() presentViewController:alert animated:YES completion:nil];
 }
 
+static void presentColorPicker(NSString *title, NSInteger initial, void (^picked)(NSInteger rgb));
+
 static SGModRow *colorRow(NSString *title, NSString *key, void (^refreshPage)(void)) {
     SGModRow *row = SGStatActionRow(title, nil, ^NSString *{
         NSInteger rgb = colorRGB(key);
@@ -148,19 +150,47 @@ static SGModRow *colorRow(NSString *title, NSString *key, void (^refreshPage)(vo
                                          : [NSString stringWithFormat:@"#%06lX", (long)rgb];
     }, ^{
         NSInteger initial = colorRGB(key);
-        SGPickColor(title, initial == SGPlanLabelNoColor ? kDefaultPickerRGB : initial, ^(NSInteger rgb) {
+        presentColorPicker(title, initial == SGPlanLabelNoColor ? kDefaultPickerRGB : initial, ^(NSInteger rgb) {
             setColorRGB(key, rgb);
             refreshPage();
         });
     });
-    row.swatch = ^UIColor *{
-        NSInteger rgb = colorRGB(key);
-        return SGColorRGB(rgb == SGPlanLabelNoColor ? kDefaultPickerRGB : rgb);
-    };
     row.visible = ^BOOL { return SGPlanLabelModeNow() == SGPlanLabelModeCustom; };
     SGSearchIdentified(row, key);
     SGWithSymbol(row, @"eyedropper");
     return row;
+}
+
+@interface SGPlanColorDelegate : NSObject <UIColorPickerViewControllerDelegate>
+@property (nonatomic, copy) void (^picked)(NSInteger rgb);
+@end
+
+static SGPlanColorDelegate *sg_colorDelegate;
+
+@implementation SGPlanColorDelegate
+- (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)picker {
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if ([picker.selectedColor getRed:&r green:&g blue:&b alpha:&a] && self.picked) {
+        NSInteger rgb = ((NSInteger)llround(r * 255.0) << 16)
+                      | ((NSInteger)llround(g * 255.0) << 8)
+                      | (NSInteger)llround(b * 255.0);
+        self.picked(rgb & 0xFFFFFF);
+    }
+}
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)picker {
+    sg_colorDelegate = nil;
+}
+@end
+
+static void presentColorPicker(NSString *title, NSInteger initial, void (^picked)(NSInteger rgb)) {
+    UIColorPickerViewController *picker = [UIColorPickerViewController new];
+    picker.title = title;
+    picker.supportsAlpha = NO;
+    picker.selectedColor = SGColorRGB(initial);
+    sg_colorDelegate = [SGPlanColorDelegate new];
+    sg_colorDelegate.picked = picked;
+    picker.delegate = sg_colorDelegate;
+    [SGTopController() presentViewController:picker animated:YES completion:nil];
 }
 
 UIViewController *SGPlanLabelSettingsPage(void) {
@@ -169,7 +199,7 @@ UIViewController *SGPlanLabelSettingsPage(void) {
         SGModPage *strongPage = weakPage;
         if (!strongPage || !strongPage.isViewLoaded) return;
         [strongPage refreshVisibility];
-        [strongPage tick];
+        [strongPage.tableView reloadData];
     };
 
     NSArray<NSString *> *modes = @[
