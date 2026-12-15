@@ -37,6 +37,7 @@
 @property (nonatomic, copy) BOOL (^readSwitch)(void);
 @property (nonatomic, copy) void (^storeSwitch)(BOOL on);
 @property (nonatomic, copy) NSString *searchKeywords;
+@property (nonatomic, copy) UIColor *(^swatch)(void);
 @end
 
 @interface SGModSection : NSObject
@@ -84,3 +85,4 @@ static inline SGModRow *SGWithNew(SGModRow *row, NSString *identifier) { (void)i
 static inline SGModRow *SGSearchIdentified(SGModRow *row, NSString *identifier) { (void)identifier; return row; }
 static inline SGModRow *SGSearchKeywords(SGModRow *row, NSString *keywords) { (void)keywords; return row; }
 UIColor *SGColorRGB(NSInteger rgb);
+void SGPickColor(NSString *title, NSInteger initial, void (^picked)(NSInteger rgb));

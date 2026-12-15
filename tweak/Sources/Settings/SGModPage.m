@@ -791,3 +791,35 @@ static void showProgress(UITableViewCell *cell, SGModRow *row, BOOL animated) {
 }
 
 @end
+
+@interface SGModColorPickerDelegate : NSObject <UIColorPickerViewControllerDelegate>
+@property (nonatomic, copy) void (^picked)(NSInteger rgb);
+@end
+
+static SGModColorPickerDelegate *sg_modColorDelegate;
+
+@implementation SGModColorPickerDelegate
+- (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)picker {
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if ([picker.selectedColor getRed:&r green:&g blue:&b alpha:&a] && self.picked) {
+        NSInteger rgb = ((NSInteger)llround(r * 255.0) << 16)
+                      | ((NSInteger)llround(g * 255.0) << 8)
+                      | (NSInteger)llround(b * 255.0);
+        self.picked(rgb & 0xFFFFFF);
+    }
+}
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)picker {
+    sg_modColorDelegate = nil;
+}
+@end
+
+void SGPickColor(NSString *title, NSInteger initial, void (^picked)(NSInteger rgb)) {
+    UIColorPickerViewController *picker = [UIColorPickerViewController new];
+    picker.title = title;
+    picker.supportsAlpha = NO;
+    picker.selectedColor = SGColorRGB(initial);
+    sg_modColorDelegate = [SGModColorPickerDelegate new];
+    sg_modColorDelegate.picked = picked;
+    picker.delegate = sg_modColorDelegate;
+    [SGTopController() presentViewController:picker animated:YES completion:nil];
+}
