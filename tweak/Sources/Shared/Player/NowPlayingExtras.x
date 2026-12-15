@@ -9,6 +9,7 @@ static NSMutableDictionary<NSString *, NSDictionary *> *sg_extras;   // by owner
 static NSMutableDictionary<NSString *, NSString *> *sg_titles;       // by owner
 static double sg_elapsed, sg_rate;
 static CFAbsoluteTime sg_clockAt;
+static BOOL sg_hideExplicit;
 
 static NSString *titleWithoutTrackNumber(NSString *title) {
     NSString *trimmed = [title stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -69,10 +70,31 @@ void SGNowPlayingSetExtras(NSString *owner, NSDictionary *extras, NSString *titl
     }
 }
 
+void SGNowPlayingSetHideExplicit(BOOL hide) {
+    BOOL changed = NO;
+    @synchronized (sg_lock) {
+        if (sg_hideExplicit != hide) {
+            sg_hideExplicit = hide;
+            changed = YES;
+        }
+    }
+    if (!changed) return;
+    dispatch_block_t apply = ^{
+        NSDictionary *info = MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo;
+        if (hide && info[MPMediaItemPropertyIsExplicit]) {
+            resend(@[MPMediaItemPropertyIsExplicit]);
+        }
+    };
+    if (NSThread.isMainThread) apply();
+    else dispatch_async(dispatch_get_main_queue(), apply);
+}
+
 %hook MPNowPlayingInfoCenter
 - (void)setNowPlayingInfo:(NSDictionary *)info {
     NSMutableDictionary *added = nil;
+    BOOL hideExplicit = NO;
     @synchronized (sg_lock) {
+        hideExplicit = sg_hideExplicit;
         if (info[MPNowPlayingInfoPropertyElapsedPlaybackTime]) {
             sg_elapsed = [info[MPNowPlayingInfoPropertyElapsedPlaybackTime] doubleValue];
             // A rate left out runs at 1, as LockScreenLyrics.x reads it.
@@ -87,12 +109,13 @@ void SGNowPlayingSetExtras(NSString *owner, NSDictionary *extras, NSString *titl
             [added addEntriesFromDictionary:sg_extras[owner]];
         }
     }
-    if (!added) {
+    if (!added && (!hideExplicit || !info[MPMediaItemPropertyIsExplicit])) {
         %orig;
         return;
     }
     NSMutableDictionary *withExtras = [info mutableCopy];
-    [withExtras addEntriesFromDictionary:added];
+    if (added) [withExtras addEntriesFromDictionary:added];
+    if (hideExplicit) [withExtras removeObjectForKey:MPMediaItemPropertyIsExplicit];
     %orig(withExtras);
 }
 %end
