@@ -19,6 +19,21 @@ typedef NS_ENUM(NSInteger, SGLockArtwork) {
 };
 // Off below iOS 26, which has no animated artwork on the lock screen.
 SGLockArtwork SGLockScreenArtwork(void);
+NSArray<NSString *> *SGLockScreenStarViewOrder(void);
+NSArray<NSString *> *SGLockScreenAvailableStarViews(void);
+BOOL SGLockScreenLyricsViewEnabled(void);
+NSString *SGLockScreenCurrentStarView(void);
+NSString *SGLockScreenStarViewName(NSString *view);
+void SGLockScreenStarSelectView(NSString *view);
+void SGLockScreenStarAdvanceView(void);
+SGLockArtwork SGLockScreenSkipUnavailableMotion(void);
+void SGLockScreenStarEnsureView(void);
+SGLockArtwork SGLockScreenEffectiveArtwork(void);
+void SGLockScreenSetEffectiveArtwork(SGLockArtwork artwork);
+CGFloat SGLockScreenCoverArtworkScale(void);
+BOOL SGLockScreenCanvasLyricsEnabled(void);
+void SGLockScreenCanvasLyricsSetEnabled(BOOL enabled);
+SGModRow *SGLockScreenStarViewsRow(void);
 // Under Moving artwork with lyrics, LyricsArtwork.x says whether the playing track has no synced lines (YES), so
 // LockScreenMotion.x shows its moving artwork plain, as Moving artwork does, or has them (NO), so it takes it off
 // for the lyrics' clips. Main queue.
