@@ -21,9 +21,11 @@ BOOL SGSheetMenuRead(UITableView *table) {
     return menu && menu.binder == table.dataSource;
 }
 
-void SGSheetMenuWillReload(UITableView *table) {
+BOOL SGSheetMenuWillReload(UITableView *table) {
     SGSheetMenu *menu = objc_getAssociatedObject(table, &kMenu);
-    if (menu && !menu.installing) objc_setAssociatedObject(table, &kMenu, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (menu.installing) return NO;
+    if (menu) objc_setAssociatedObject(table, &kMenu, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return YES;
 }
 
 void SGSheetMenuDidDisappear(UITableView *table) {

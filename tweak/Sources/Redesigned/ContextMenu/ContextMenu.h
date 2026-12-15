@@ -25,8 +25,8 @@
 // at alpha 0 from its first frame, and the menu opens over it from an invisible anchor button inside the ⋯, its
 // rows a deferred element that waits for them.
 //
-// A pick closes the menu and then selects that row on the sheet, so what it does stays Spotify's; a pick that
-// leaves the sheet up (a row opening a page of its own) shows the sheet. Rows the mod puts in the sheet's
+// A pick closes the menu and then selects that row on the sheet, so what it does stays Spotify's. A pushed
+// page shows the sheet; the original card alone is dismissed unseen. Rows the mod puts in the sheet's
 // header or footer (Sort and Mix on a playlist, Edit info for a local file) are read the same way and fired the
 // same way. Closing the menu without a pick dismisses the sheet.
 //

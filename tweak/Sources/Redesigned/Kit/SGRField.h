@@ -107,7 +107,13 @@ extern NSNotificationName const SGRFieldPaletteDidChangeNotification;
 // A cached replacement is loading. Keep the original veil through its first frame,
 // never beyond the existing hold limit or over a page already shown.
 @property (nonatomic) BOOL awaitingArtwork;
+// Once, synchronously before the held page becomes visible, including at the hold deadline.
+@property (nonatomic, copy) dispatch_block_t willRevealPage;
+// Once on the next main-queue turn after the veil has left the page.
+@property (nonatomic, copy) dispatch_block_t didRevealPage;
 @property (nonatomic, readonly) BOOL sgr_readyForPageZoom;
+// A navigation transition already supplies the entrance. End the hold and any outstanding fade now.
+- (void)sgr_revealImmediately;
 - (void)showPage;
 // Compatibility helpers for callers not yet aligned to Checkpoint 2/3.
 @property (nonatomic) BOOL fills;

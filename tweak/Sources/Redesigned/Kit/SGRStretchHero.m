@@ -1,9 +1,61 @@
 // Adapted from upstream Vitrine's SGRStretchHero (21d46863), GPL-3.0.
 #import "SGRStretchHero.h"
+#import <objc/runtime.h>
 
 const CGFloat SGRStretchHeroDissolve = 0.46;
 static const CGFloat kScrimHeight = 140, kScrimAlpha = 0.28;
 static void *kListContext = &kListContext;
+static char kIndicator;
+
+@interface SGRPageIndicator : NSObject
+@property CGFloat offset, range, anchor;
+@property CGFloat top, height;
+@property CGFloat shift, anchorHeight;
+@end
+@implementation SGRPageIndicator @end
+
+// The overlay's range changes as offscreen estimates become measured rows. Anchor the
+// thumb at the last scroll position and interpolate to UIKit's actual endpoints.
+CGRect SGRPageIndicatorFrame(UIView *indicator, CGRect frame) {
+    UIScrollView *scroll = (id)indicator.superview;
+    SGRPageIndicator *track = objc_getAssociatedObject(scroll, &kIndicator);
+    if (!track || frame.size.width >= frame.size.height) return frame;
+    UIEdgeInsets inset = scroll.adjustedContentInset;
+    CGFloat viewport = scroll.bounds.size.height - inset.top - inset.bottom;
+    CGFloat range = scroll.contentSize.height - viewport;
+    CGFloat offset = scroll.contentOffset.y + inset.top;
+    UIEdgeInsets margins = scroll.verticalScrollIndicatorInsets;
+    CGFloat bottom = scroll.bounds.size.height - margins.bottom;
+    CGFloat span = bottom - margins.top;
+    // UIKit sets the model alpha to zero before the visible fade finishes.
+    if (indicator.hidden || (indicator.alpha == 0 && indicator.layer.presentationLayer.opacity == 0) ||
+        offset <= 0 || offset >= range || span <= 0) {
+        track.range = 0;
+        track.anchor = 0;
+        return frame;
+    }
+    if (!track.range && !scroll.tracking && !scroll.decelerating) return frame;
+    CGFloat y = frame.origin.y - scroll.bounds.origin.y;
+    if (track.range && track.range != range) {
+        // An update can remove the old anchor and move the offset back into the new range.
+        // In that case the visible thumb, not the pruned offset, is the new starting point.
+        track.anchor = track.offset < range ? track.offset : offset;
+        track.shift = track.top - y + (offset - track.anchor) * (span - frame.size.height) / range;
+        track.anchorHeight = track.height;
+    }
+    if (track.anchor) {
+        CGFloat fraction = offset < track.anchor ? offset / track.anchor : (range - offset) / (range - track.anchor);
+        y += track.shift * fraction;
+        frame.size.height = MIN(span, track.anchorHeight + (frame.size.height - track.anchorHeight) * (1 - fraction));
+        y = MAX(margins.top, MIN(y, bottom - frame.size.height));
+        frame.origin.y = scroll.bounds.origin.y + y;
+    }
+    track.offset = offset;
+    track.range = range;
+    track.top = y;
+    track.height = frame.size.height;
+    return frame;
+}
 
 UIScrollView *SGRStretchHeroScrollAbove(UIView *view) {
     for (UIView *v = view.superview; v; v = v.superview) {
@@ -22,6 +74,7 @@ UIScrollView *SGRStretchHeroScrollAbove(UIView *view) {
 
 @implementation SGRStretchHero {
     __weak UIScrollView *_list;
+    SGRPageIndicator *_indicator;
     CALayer *_mask, *_opaque;
     CAGradientLayer *_fade;
 }
@@ -53,8 +106,14 @@ UIScrollView *SGRStretchHeroScrollAbove(UIView *view) {
     return self;
 }
 
+static void detach(SGRStretchHero *hero, UIScrollView *list, SGRPageIndicator *indicator) {
+    [list removeObserver:hero forKeyPath:@"contentOffset" context:kListContext];
+    if (indicator && objc_getAssociatedObject(list, &kIndicator) == indicator)
+        objc_setAssociatedObject(list, &kIndicator, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 - (void)dealloc {
-    [_list removeObserver:self forKeyPath:@"contentOffset" context:kListContext];
+    detach(self, _list, _indicator);
 }
 
 - (CGRect)restBounds {
@@ -127,8 +186,13 @@ UIScrollView *SGRStretchHeroScrollAbove(UIView *view) {
     [super didMoveToWindow];
     UIScrollView *list = self.window ? SGRStretchHeroScrollAbove(self) : nil;
     if (list == _list) return;
-    [_list removeObserver:self forKeyPath:@"contentOffset" context:kListContext];
+    detach(self, _list, _indicator);
     _list = list;
+    _indicator = nil;
+    if ([list.accessibilityIdentifier isEqualToString:@"PCFFTabLayoutViewController.overlayScrollView"]) {
+        _indicator = [SGRPageIndicator new];
+        objc_setAssociatedObject(list, &kIndicator, _indicator, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     [list addObserver:self forKeyPath:@"contentOffset" options:0 context:kListContext];
     [self sgr_place];
 }

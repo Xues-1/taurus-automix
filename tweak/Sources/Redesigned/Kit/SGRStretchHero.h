@@ -6,6 +6,7 @@ extern const CGFloat SGRStretchHeroDissolve;
 // PCFF's container mirrors the overlay's offsets without using its own adjusted top inset.
 // Follow the scrolling owner, not that mirrored container.
 UIScrollView *SGRStretchHeroScrollAbove(UIView *view);
+CGRect SGRPageIndicatorFrame(UIView *indicator, CGRect frame);
 
 @interface SGRStretchHero : UIView
 @property (nonatomic, readonly) UIView *content;

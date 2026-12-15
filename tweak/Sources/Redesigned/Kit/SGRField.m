@@ -291,6 +291,7 @@ UIColor *SGRFieldShownColor(UIColor *color) {
 
 @implementation SGRArtworkField {
     SGRFieldVeil *_veil;
+    __weak SGRFieldVeil *_fadingVeil;
     CFTimeInterval _heldSince;
     BOOL _shown;   // the page has been shown once, and is never held again
     CALayer *_solid;
@@ -775,6 +776,20 @@ BOOL SGRArtworkSceneCanPrepare(UIWindow *window) {
     return _shown;
 }
 
+- (void)sgr_finishReveal {
+    [_fadingVeil removeFromSuperview];
+    _fadingVeil = nil;
+    if (_didRevealPage) {
+        dispatch_async(dispatch_get_main_queue(), _didRevealPage);
+        _didRevealPage = nil;
+    }
+}
+
+- (void)sgr_revealImmediately {
+    [self sgr_showPage:@"the navigation transition is revealing"];
+    [self sgr_finishReveal];
+}
+
 - (void)showPage {
     [self sgr_showPage:@"it has no artwork"];
 }
@@ -785,11 +800,15 @@ BOOL SGRArtworkSceneCanPrepare(UIWindow *window) {
     SGRMotion motion = _awaitingArtwork ? SGRMotionRespond : SGRMotionFade;
     _awaitingArtwork = NO;
     SGRFieldVeil *veil = _veil;
+    _fadingVeil = veil;
     _veil = nil;
     if (!veil) return;
+    dispatch_block_t willReveal = _willRevealPage;
+    _willRevealPage = nil;
+    if (willReveal) willReveal();
     static NSUInteger logged;
     if (logged++ < 4) SGLog(@"redesign kit: page shown whole after %.0f ms, %@", (CACurrentMediaTime() - _heldSince) * 1000, why);
-    SGRAnimate(motion, ^{ veil.alpha = 0; }, ^(BOOL finished) { [veil removeFromSuperview]; });
+    SGRAnimate(motion, ^{ veil.alpha = 0; }, ^(BOOL finished) { [self sgr_finishReveal]; });
 }
 
 - (void)applyPalette:(SGRPalette *)palette animated:(BOOL)animated {

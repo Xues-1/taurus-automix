@@ -200,7 +200,7 @@ NSURL *SGMotionMadeFile(NSString *key);
 // The supplied URL pins a ready file until its last consumer releases that URL.
 void SGMotionMakeFile(NSURL *file, BOOL (^write)(void), void (^done)(BOOL));
 
-// The clips the store keeps on disk: their bytes (`done` on main), and removal of every one no consumer holds. Removal
+// Clips and companion posters: their bytes (`done` on main), and removal of all but retained clips. Removal
 // is main queue; it cancels the downloads in flight, whose consumers get nil, and `done(complete)` on main is NO
 // when a clip could not be removed.
 void SGMotionStoreBytes(void (^done)(uint64_t bytes));
@@ -214,6 +214,8 @@ void SGMotionCacheClear(void (^done)(BOOL complete));
 
 // The first frame of a local video. Main queue.
 void SGMotionPoster(NSURL *file, void (^done)(UIImage *poster));
+// Main queue. Inline on memory hit. Never wait for video decoding; a miss warms the next opening.
+void SGMotionOpeningPoster(NSURL *file, void (^done)(UIImage *poster));
 
 // Settings: what the lock screen shows and the lyrics' style; below iOS 26 the one row
 // SGLockScreenArtworkNeedsRow, which says the setting needs iOS 26 and, tapped, why.

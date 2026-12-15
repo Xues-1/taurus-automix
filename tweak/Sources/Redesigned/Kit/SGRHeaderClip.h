@@ -8,6 +8,7 @@
 @property (nonatomic, readonly) CGSize videoSize;
 // Pin vertically overflowing clips to the top edge instead of center-cropping their top off.
 @property (nonatomic) BOOL alignTop;
+- (void)showOpeningFrame:(UIImage *)poster;
 - (void)setFrame:(CGRect)frame;
 - (void)invalidate;
 - (void)updateVisible:(BOOL)visible active:(BOOL)active mayPlay:(BOOL)mayPlay;

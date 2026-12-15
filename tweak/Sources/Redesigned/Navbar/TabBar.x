@@ -1419,6 +1419,7 @@ static CASpringAnimation *lastSpringOf(UIView *view) {
 // to tell the bar's buttons apart by (glyphView).
 @property (nonatomic, copy) NSArray<UIView *> *rowGlyphs;
 @property (nonatomic) CFTimeInterval circleGoneS;            // when the circle stops being drawn (CACurrentMediaTime)
+@property (nonatomic, weak) CALayer *pressLayer;
 @end
 
 @implementation SGRHandOver
@@ -1438,6 +1439,7 @@ static void handOver(void) {
     for (UIView *glyph in pending.rowGlyphs) glyph.alpha = 1;
     UIView *circleBar = pending.circleBar;
     [circleBar.layer removeAnimationForKey:kCircleHoldKey];
+    [pending.pressLayer removeAnimationForKey:kCircleHoldKey];
     if (CACurrentMediaTime() >= pending.circleGoneS) circleBar.hidden = YES;
     circleBar.layer.opacity = 1;
     circleBar.userInteractionEnabled = YES;
@@ -1493,6 +1495,16 @@ static void holdCircle(SGRHandOver *pending, CGFloat share) {
     hold.fromValue = hold.toValue = @1;
     hold.duration = holdS;
     [circleBar.layer addAnimation:hold forKey:kCircleHoldKey];
+    // UIKit keeps magnifying the pressed platter after lift. Hold the scale used for contact
+    // while the bar translates, or the circle can reach the row before its opacity drops.
+    CALayer *press = platterOf(circleBar).layer.superlayer;
+    if (press != circleBar.layer && press.presentationLayer) {
+        pending.pressLayer = press;
+        hold.keyPath = @"transform";
+        hold.duration = spring.duration;
+        hold.fromValue = hold.toValue = [NSValue valueWithCATransform3D:press.presentationLayer.transform];
+        [press addAnimation:hold forKey:kCircleHoldKey];
+    }
 }
 
 static void setMinimized(BOOL minimized, BOOL animated) {

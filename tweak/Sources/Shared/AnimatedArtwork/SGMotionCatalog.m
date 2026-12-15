@@ -875,31 +875,39 @@ static NSDictionary *savedPortrait(NSString *uri, NSString *artist, NSString *al
     return saved;
 }
 
-BOOL SGMotionPageHasArtwork(NSString *uri, NSString *artist, NSString *album, BOOL showsPortrait) {
+NSArray<NSURL *> *SGMotionPageArtwork(NSString *uri, NSString *artist, NSString *album, BOOL showsPortrait, CGFloat pixels) {
     setUp();
+    NSArray *(^clips)(id) = ^NSArray *(id address) {
+        if (![address isKindOfClass:NSURL.class]) return nil;
+        NSDictionary *saved = [sg_kept[pageDetailKey(album, address, pixels)] firstObject];
+        if (!saved) return nil;
+        NSURL *detail = [NSURL URLWithString:saved[@"url"]];
+        return [detail isEqual:address] ? @[address] : @[address, detail];
+    };
     NSString *store = deviceStorefront();
     NSString *base = releaseTitleKey(store, coverKey(artist), coverKey(album));
-    if (verifiedClip(uri) || [sg_kept[base] isKindOfClass:NSURL.class]) return YES;
+    NSURL *known = verifiedClip(uri) ?: sg_kept[base];
+    if ([known isKindOfClass:NSURL.class]) return clips(known);
     NSDictionary *saved = savedPortrait(uri, artist, album);
     NSDictionary *facts = sg_kept[factsKey(uri)] ?: saved[@"facts"];
     id proof = sg_kept[upcKey(store, uri)];
     if ([proof isKindOfClass:NSString.class]) proof = sg_kept[recordingKey(store, uri, proof, album)];
-    if (proof && proof != NSNull.null && !isStillAnswer(proof)) return NO;
+    if (proof && proof != NSNull.null && !isStillAnswer(proof)) return nil;
     if (showsPortrait) {
         NSDictionary *portrait = [sg_kept[pageStillKey(uri, artist, album)] firstObject];
-        if (saved || ((isStillAnswer(proof) || proof == NSNull.null) && [portrait[@"facts"] isEqual:facts])) return YES;
+        if (saved || ((isStillAnswer(proof) || proof == NSNull.null) && [portrait[@"facts"] isEqual:facts])) return @[];
     }
     if (!facts) {
         // A disk hint can hold the veil, never authorize an edition before its identifiers resolve.
         NSString *prefix = [base stringByAppendingString:@"\n"];
         for (NSString *key in sg_albumAnswers)
-            if ([sg_albumAnswers[key][@"scopeURI"] isEqual:uri] && [key hasPrefix:prefix] && [sg_kept[key] isKindOfClass:NSURL.class]) return YES;
-        return NO;
+            if ([sg_albumAnswers[key][@"scopeURI"] isEqual:uri] && [key hasPrefix:prefix] && [sg_kept[key] isKindOfClass:NSURL.class]) return clips(sg_kept[key]);
+        return nil;
     }
     BOOL restricted = isStillAnswer(proof) || [saved[@"identified"] boolValue];
-    if (restricted && ![facts[@"year"] integerValue]) return NO;
+    if (restricted && ![facts[@"year"] integerValue]) return nil;
     NSString *title = yearKey(base, restricted ? facts[@"year"] : nil);
-    return [cachedTitle(store, title, title, facts[@"tracks"], NO) isKindOfClass:NSURL.class];
+    return clips(cachedTitle(store, title, title, facts[@"tracks"], NO));
 }
 
 void SGMotionPageIdentifierCover(NSString *albumURI, NSString *artist, NSString *album, CGFloat pixels, void (^done)(NSURL *, SGMotionIdentifierOutcome)) {

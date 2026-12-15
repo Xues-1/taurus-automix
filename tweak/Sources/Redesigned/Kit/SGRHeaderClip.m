@@ -148,6 +148,19 @@ static CGSize videoDisplaySize(AVPlayerItem *item) {
     [self layoutMedia];
 }
 
+- (void)showOpeningFrame:(UIImage *)poster {
+    if (!poster.CGImage || _layer.opacity == 1) return;
+    // Use the same backing as a frozen clip. The player replaces it in place, without a second entrance.
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _videoSize = poster.size;
+    _layer.contents = (__bridge id)poster.CGImage;
+    [self layoutMedia];
+    _layer.opacity = 1;
+    _appearance(YES, YES);
+    [CATransaction commit];
+}
+
 - (void)discardGraph {
     ++_generation;
     [_player removeObserver:self forKeyPath:@"currentItem" context:&kReplica];

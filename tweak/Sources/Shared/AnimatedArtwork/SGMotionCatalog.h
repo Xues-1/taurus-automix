@@ -5,7 +5,8 @@
 BOOL SGMotionValidEdition(id storefront, id identifier);
 NSURL *SGMotionCachedAlbumAddress(NSString *albumURI, NSDictionary *edition, CGFloat pixels);
 SGMotionTicket *SGMotionExactEdition(NSString *storefront, NSString *identifier, CGFloat pixels, void (^done)(NSURL *));
-BOOL SGMotionPageHasArtwork(NSString *uri, NSString *artist, NSString *album, BOOL showsPortrait);
+// Opening hint only: nil for no cached answer, empty for a portrait, otherwise the required clip addresses.
+NSArray<NSURL *> *SGMotionPageArtwork(NSString *uri, NSString *artist, NSString *album, BOOL showsPortrait, CGFloat pixels);
 void SGMotionPageDetail(NSString *artist, NSString *album, NSURL *address, CGFloat pixels,
                         void (^done)(NSURL *file, UIColor *background));
 void SGMotionPageStill(NSString *artist, NSString *album, NSString *uri, SGMotionIdentifierOutcome outcome, CGFloat pixels,

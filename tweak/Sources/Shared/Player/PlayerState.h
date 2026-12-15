@@ -36,7 +36,7 @@ id SGPlayerAdvanceRepeat(id<SPTPlayer> player, SPTPlayerOptions *options);
 id SGPlayerInstance(void);
 
 @protocol SGPlayerStateObserver <NSObject>
-// Called when the track, the context, paused, playing, loading or shuffle changed, not for position.
+// Called when the track, context, paused, playing, loading, shuffle or playback rate changed, not for position.
 - (void)playerStateDidChange:(SPTPlayerState *)state;
 @optional
 // Every accepted report, including position-only updates. Called before the change callback.

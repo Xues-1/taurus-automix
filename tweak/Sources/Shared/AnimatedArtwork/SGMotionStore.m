@@ -19,8 +19,10 @@ static NSCountedSet<NSString *> *sg_inUse; // store queue only; counts retained 
 static BOOL sg_trimPending;
 // Bumped by each clear. A file the mod was asked to make before a clear is not made after it.
 static _Atomic uint64_t sg_clearGeneration;
+static uint64_t sg_clearedGeneration; // main queue: no inline hits while a clear drains the store
 static void trim(void);
 static BOOL ownedClip(NSURL *file);
+static void warmPoster(NSURL *file, uint64_t generation);
 
 static NSURL *folder(void) {
     return [SGDataRoot(NSCachesDirectory) URLByAppendingPathComponent:@"Motion" isDirectory:YES];
@@ -95,12 +97,19 @@ void SGMotionMakeFile(NSURL *file, BOOL (^write)(void), void (^done)(BOOL)) {
     uint64_t generation = atomic_load(&sg_clearGeneration);
     dispatch_async(SGMotionStoreQueue(), ^{
         if (!file || generation != atomic_load(&sg_clearGeneration)) { done(NO); return; }
-        BOOL ok = [NSFileManager.defaultManager fileExistsAtPath:file.path];
-        if (!ok) {
+        BOOL existing = [NSFileManager.defaultManager fileExistsAtPath:file.path];
+        BOOL ok = existing;
+        if (!existing) {
             ok = [NSFileManager.defaultManager createDirectoryAtURL:folder() withIntermediateDirectories:YES attributes:nil error:nil];
             if (ok) { trim(); ok = write(); }
         }
-        if (ok) { handOff(file, nil); trim(); }
+        // A clear can start during a synchronous encode. Leave that file unpinned for the queued clear.
+        if (generation != atomic_load(&sg_clearGeneration)) ok = NO;
+        if (ok) {
+            handOff(file, nil);
+            trim();
+            if (!existing) warmPoster(file, generation);
+        }
         done(ok);
     });
 }
@@ -124,6 +133,7 @@ static const int64_t kFinishWithoutConsumerDivisor = 2;
 @property (nonatomic, strong) NSURL *remote, *local, *temporary;
 @property (nonatomic, strong) NSFileHandle *output;
 @property (nonatomic) NSUInteger retries;
+@property (nonatomic) uint64_t generation;
 @property (nonatomic) uint64_t received;
 @property (nonatomic) NSInteger status;
 @property (nonatomic) BOOL rejected;
@@ -233,7 +243,7 @@ static BOOL hasValidISOBMFFHeader(NSURL *file, uint64_t totalBytes) {
         if (self.cancelled) return;
         if (![NSFileManager.defaultManager createDirectoryAtURL:folder() withIntermediateDirectories:YES attributes:nil error:nil]) return;
         kept = [NSFileManager.defaultManager moveItemAtURL:self.temporary toURL:self.local error:nil];
-        if (kept) { handOff(self.local, self.remote); trim(); }
+        if (kept) { handOff(self.local, self.remote); trim(); warmPoster(self.local, self.generation); }
     });
     if (!kept && self.temporary) {
         NSError *cleanup = nil;
@@ -311,6 +321,7 @@ SGMotionTicket *SGMotionRequestFile(NSURL *remote, void (^done)(NSURL *file)) {
     BOOL joined = owner != nil;
     if (!owner) {
         owner = [SGMotionDownload new];
+        owner.generation = atomic_load(&sg_clearGeneration);
         owner.remote = remote;
         owner.retries = 1;
         owner.waiters = [NSMutableArray array];
@@ -368,8 +379,12 @@ static BOOL ownedClip(NSURL *file) {
         [name rangeOfCharacterFromSet:notHex].location == NSNotFound;
 }
 
+static BOOL ownedPoster(NSURL *file) {
+    return [file.pathExtension isEqual:@"jpg"] && ownedClip(file.URLByDeletingPathExtension);
+}
+
 // Store queue. *error is set when a folder that exists could not be read; one not made yet has no clips.
-static NSArray<NSURL *> *ownedClips(NSError **error) {
+static NSArray<NSURL *> *ownedFiles(NSError **error) {
     NSError *listing = nil;
     NSArray *keys = @[NSURLFileSizeKey, NSURLIsRegularFileKey, NSURLContentModificationDateKey];
     NSArray<NSURL *> *files = [NSFileManager.defaultManager contentsOfDirectoryAtURL:folder() includingPropertiesForKeys:keys
@@ -382,7 +397,8 @@ static NSArray<NSURL *> *ownedClips(NSError **error) {
     NSMutableArray<NSURL *> *owned = [NSMutableArray array];
     for (NSURL *file in files) {
         NSNumber *regular = nil;
-        if (ownedClip(file) && [file getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil] && regular.boolValue)
+        if ((ownedClip(file) || ownedPoster(file)) &&
+            [file getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil] && regular.boolValue)
             [owned addObject:file];
     }
     return owned;
@@ -394,11 +410,54 @@ static uint64_t clipBytes(NSURL *file) {
     return size.unsignedLongLongValue;
 }
 
+// Never key the cache by the handoff URL: retaining it pins the movie.
+static NSCache<NSString *, UIImage *> *posters(void) {
+    static NSCache *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cache = [NSCache new];
+        cache.totalCostLimit = 16 * 1024 * 1024;
+    });
+    return cache;
+}
+
+typedef void (^PosterReply)(UIImage *);
+static NSMutableDictionary<NSString *, NSMutableArray<PosterReply> *> *posterJobs; // store queue
+
+static void finishPoster(NSString *name, UIImage *image) {
+    NSArray *replies = posterJobs[name];
+    [posterJobs removeObjectForKey:name];
+    if (image) {
+        CGImageRef cg = image.CGImage;
+        [posters() setObject:image forKey:name cost:CGImageGetBytesPerRow(cg) * CGImageGetHeight(cg)];
+    }
+    if (replies.count) dispatch_async(dispatch_get_main_queue(), ^{
+        for (PosterReply reply in replies) reply(image);
+    });
+}
+
+static void forgetPoster(NSString *name) {
+    [posters() removeObjectForKey:name];
+    finishPoster(name, nil);
+}
+
 static void trim(void) {
-    NSArray<NSURL *> *files = ownedClips(NULL);
-    NSUInteger count = files.count;
+    NSMutableArray<NSURL *> *files = [NSMutableArray array];
+    NSMutableDictionary<NSString *, NSURL *> *companions = [NSMutableDictionary dictionary];
     uint64_t bytes = 0;
-    for (NSURL *file in files) bytes += clipBytes(file);
+    for (NSURL *file in ownedFiles(NULL)) {
+        if (ownedPoster(file)) {
+            NSURL *clip = file.URLByDeletingPathExtension;
+            if (![NSFileManager.defaultManager fileExistsAtPath:clip.path] &&
+                [NSFileManager.defaultManager removeItemAtURL:file error:nil]) {
+                forgetPoster(clip.lastPathComponent);
+                continue;
+            }
+            companions[clip.lastPathComponent] = file;
+        } else [files addObject:file];
+        bytes += clipBytes(file);
+    }
+    NSUInteger count = files.count;
     sg_trimPending = NO;
     if (count <= kFiles && bytes <= kStoreBytes) return;
     NSArray *oldestFirst = [files sortedArrayUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
@@ -411,6 +470,12 @@ static void trim(void) {
         if ([sg_inUse containsObject:file.URLByResolvingSymlinksInPath.path]) continue;
         uint64_t size = clipBytes(file);
         if (![NSFileManager.defaultManager removeItemAtURL:file error:nil]) continue;
+        forgetPoster(file.lastPathComponent);
+        NSURL *poster = companions[file.lastPathComponent];
+        if (poster) {
+            uint64_t posterSize = clipBytes(poster);
+            if ([NSFileManager.defaultManager removeItemAtURL:poster error:nil]) bytes -= posterSize;
+        }
         count--;
         bytes -= size;
         if (count <= kFiles && bytes <= kStoreBytes) break;
@@ -421,13 +486,13 @@ static void trim(void) {
 void SGMotionStoreBytes(void (^done)(uint64_t bytes)) {
     dispatch_async(SGMotionStoreQueue(), ^{
         uint64_t total = 0;
-        for (NSURL *file in ownedClips(NULL)) total += clipBytes(file);
+        for (NSURL *file in ownedFiles(NULL)) total += clipBytes(file);
         dispatch_async(dispatch_get_main_queue(), ^{ done(total); });
     });
 }
 
 void SGMotionStoreClear(void (^done)(BOOL complete)) {
-    atomic_fetch_add(&sg_clearGeneration, 1);
+    uint64_t generation = atomic_fetch_add(&sg_clearGeneration, 1) + 1;
     [NSNotificationCenter.defaultCenter postNotificationName:SGMotionLocalAvailabilityChanged object:nil];
     // A download from before the clear may not land afterwards, nor may a request after it join one:
     // its consumers get nothing and the next request fetches again.
@@ -448,7 +513,9 @@ void SGMotionStoreClear(void (^done)(BOOL complete)) {
     dispatch_async(SGMotionStoreQueue(), ^{
         NSError *listing = nil;
         BOOL complete = YES;
-        for (NSURL *file in ownedClips(&listing)) {
+        for (NSString *name in posterJobs.allKeys) finishPoster(name, nil);
+        [posters() removeAllObjects];
+        for (NSURL *file in ownedFiles(&listing)) {
             // A clip a consumer holds stays; it goes with the next trim once released.
             if ([sg_inUse containsObject:file.URLByResolvingSymlinksInPath.path]) continue;
             NSError *error = nil;
@@ -461,15 +528,92 @@ void SGMotionStoreClear(void (^done)(BOOL complete)) {
             SGLog(@"motion: cannot list clips: %@", listing.localizedDescription);
             complete = NO;
         }
-        dispatch_async(dispatch_get_main_queue(), ^{ done(complete); });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            sg_clearedGeneration = generation;
+            done(complete);
+        });
     });
 }
 
-void SGMotionPoster(NSURL *file, void (^done)(UIImage *poster)) {
+static void extractPoster(NSURL *file, PosterReply done) {
     AVAssetImageGenerator *generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:[AVURLAsset assetWithURL:file]];
     generator.appliesPreferredTrackTransform = YES;
     [generator generateCGImageAsynchronouslyForTime:kCMTimeZero completionHandler:^(CGImageRef image, CMTime actual, NSError *error) {
-        UIImage *poster = image ? [UIImage imageWithCGImage:image] : nil;
-        dispatch_async(dispatch_get_main_queue(), ^{ done(poster); });
+        done(image ? [UIImage imageWithCGImage:image] : nil);
     }];
+}
+
+// Store queue. A write racing eviction or clear cannot publish into a later lifetime of this name.
+static void generatePoster(NSURL *file, PosterReply reply) {
+    NSString *name = file.lastPathComponent;
+    NSMutableArray *job = posterJobs[name];
+    if (job) {
+        if (reply) [job addObject:reply];
+        return;
+    }
+    if (!posterJobs) posterJobs = [NSMutableDictionary dictionary];
+    job = [NSMutableArray array];
+    if (reply) [job addObject:reply];
+    posterJobs[name] = job;
+    uint64_t generation = atomic_load(&sg_clearGeneration);
+    NSURL *source = [NSURL fileURLWithPath:file.path];
+    extractPoster(source, ^(UIImage *image) {
+        NSData *jpeg = image ? UIImageJPEGRepresentation(image, 0.95) : nil;
+        dispatch_async(SGMotionStoreQueue(), ^{
+            if (generation != atomic_load(&sg_clearGeneration) || posterJobs[name] != job) return;
+            if (![NSFileManager.defaultManager fileExistsAtPath:source.path]) {
+                finishPoster(name, nil);
+                return;
+            }
+            finishPoster(name, image);
+            if ([jpeg writeToURL:[source URLByAppendingPathExtension:@"jpg"] atomically:YES]) trim();
+        });
+    });
+}
+
+static void warmPoster(NSURL *file, uint64_t generation) {
+    NSString *path = file.path;
+    dispatch_async(SGMotionStoreQueue(), ^{
+        if (generation == atomic_load(&sg_clearGeneration) && [NSFileManager.defaultManager fileExistsAtPath:path])
+            generatePoster([NSURL fileURLWithPath:path], nil);
+    });
+}
+
+static void readPoster(NSURL *file, BOOL opening, PosterReply done) {
+    if (!objc_getAssociatedObject(file, &leaseKey)) {
+        if (opening) done(nil);
+        else extractPoster(file, ^(UIImage *image) { dispatch_async(dispatch_get_main_queue(), ^{ done(image); }); });
+        return;
+    }
+    NSString *name = file.lastPathComponent;
+    uint64_t generation = atomic_load(&sg_clearGeneration);
+    if (opening && sg_clearedGeneration == generation) {
+        UIImage *cached = [posters() objectForKey:name];
+        if (cached) { done(cached); return; }
+    }
+    PosterReply deliver = ^(UIImage *image) {
+        done(generation == atomic_load(&sg_clearGeneration) ? image : nil);
+    };
+    dispatch_async(SGMotionStoreQueue(), ^{
+        if (generation != atomic_load(&sg_clearGeneration)) {
+            dispatch_async(dispatch_get_main_queue(), ^{ deliver(nil); });
+            return;
+        }
+        UIImage *image = [posters() objectForKey:name];
+        if (!image && !posterJobs[name]) {
+            NSData *jpeg = [NSData dataWithContentsOfURL:[file URLByAppendingPathExtension:@"jpg"]];
+            if (jpeg) image = [[UIImage imageWithData:jpeg] imageByPreparingForDisplay];
+            if (image) finishPoster(name, image);
+        }
+        if (image || opening) dispatch_async(dispatch_get_main_queue(), ^{ deliver(image); });
+        if (!image) generatePoster(file, opening ? nil : deliver);
+    });
+}
+
+void SGMotionPoster(NSURL *file, PosterReply done) {
+    readPoster(file, NO, done);
+}
+
+void SGMotionOpeningPoster(NSURL *file, PosterReply done) {
+    readPoster(file, YES, done);
 }

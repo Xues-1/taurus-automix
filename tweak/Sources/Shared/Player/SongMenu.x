@@ -56,10 +56,14 @@ static NSString *sheetKey(NSString *uri) {
     return nil;
 }
 
+static BOOL needsDiscovery(UIViewController *sheet, UITableView *table) {
+    return table && !SGSheetMenuRead(table);
+}
+
 static void update(UIViewController *sheet) {
     if (!sheet.viewIfLoaded.window) return;
     UITableView *table = SGTableIn(sheet.view, 6);
-    BOOL discover = table && !SGSheetMenuRead(table);
+    BOOL discover = needsDiscovery(sheet, table);
     BOOL showAlbum = SGHidden(SGKeySongMenuAlbum);
     if (!discover && !showAlbum) return;
     SGSongMenuModel *model = [SGSongMenuModel model:sheet];
@@ -127,11 +131,15 @@ static void update(UIViewController *sheet) {
 // populate tableBinder. Revisit the header when Spotify installs those rows.
 %hook _TtC24ContextMenu_InternalImplP33_8435B466A27588C97AB8E35FE583992A20ContextMenuTableView
 - (void)reloadData {
-    SGSheetMenuWillReload((UITableView *)self);
+    UITableView *table = (UITableView *)self;
+    BOOL external = SGSheetMenuWillReload(table);
     %orig;
-    for (UIResponder *owner = [(UIView *)self nextResponder]; owner; owner = owner.nextResponder) {
+    if (!external) return;
+    for (UIResponder *owner = table.nextResponder; owner; owner = owner.nextResponder) {
         if ([owner isKindOfClass:UIViewController.class]) {
-            [((UIViewController *)owner).viewIfLoaded setNeedsLayout];
+            UIViewController *sheet = (UIViewController *)owner;
+            if (!sheet.viewIfLoaded.window) return;
+            if (SGHidden(SGKeySongMenuAlbum) || needsDiscovery(sheet, table)) [sheet.viewIfLoaded setNeedsLayout];
             break;
         }
     }

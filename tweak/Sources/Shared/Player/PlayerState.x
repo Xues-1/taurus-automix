@@ -102,8 +102,9 @@ id SGPlayerInstance(void) {
 static NSString *keyOf(SPTPlayerState *state) {
     SPTPlayerOptions *options = [state respondsToSelector:@selector(options)] ? state.options : nil;
     BOOL shuffling = [options respondsToSelector:@selector(shufflingContext)] && options.shufflingContext;
-    return [NSString stringWithFormat:@"%@|%@|%d%d%d%d", SGURIString(state.track.URI), SGURIString(state.contextURI),
-            state.isPaused, state.isPlaying, [state respondsToSelector:@selector(isLoading)] && state.isLoading, shuffling];
+    return [NSString stringWithFormat:@"%@|%@|%d%d%d%d|%a", SGURIString(state.track.URI), SGURIString(state.contextURI),
+            state.isPaused, state.isPlaying, [state respondsToSelector:@selector(isLoading)] && state.isLoading, shuffling,
+            [state respondsToSelector:@selector(playbackSpeed)] ? state.playbackSpeed : 1.];
 }
 
 static void publish(SPTPlayerState *state) {
