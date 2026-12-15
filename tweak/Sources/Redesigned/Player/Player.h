@@ -119,6 +119,7 @@ void SGRPlayerVanish(UIView *view);
 void SGRPlayerTitleBindDJ(UIView *footerHost, UIView *djHolder, void (^place)(void));
 BOOL SGRPlayerTitleDJSlotRectIn(UIView *host, CGRect *rectOut);
 
+SGRGlyphButton *SGRPlayerLyricsGlyphIn(UIView *host);
 SGRGlyphButton *SGRPlayerQueueGlyphIn(UIView *host, BOOL djFooter);
 static inline Class SGRDJClass(NSString *name) {
     NSString *module = @"Endless_DJMusicImpl";
