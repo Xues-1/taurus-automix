@@ -98,11 +98,13 @@ static BOOL sg_importing;
                 showAlert(@"No listening history found", @"Pick the StreamingHistory_music or Streaming_History_Audio files of Spotify's data export, or the zip they came in.");
                 return;
             }
-            NSUInteger added = [SGListeningLog() merge:plays];
-            SGLog(@"stats: %lu plays in %lu files, %lu new", (unsigned long)plays.count, (unsigned long)files, (unsigned long)added);
-            [page.tableView reloadData];
-            showAlert(@"Imported", [NSString stringWithFormat:@"%@ added from %lu %@, %lu skipped as already here.", playsText(added),
-                                   (unsigned long)files, files == 1 ? @"file" : @"files", (unsigned long)(plays.count - added)]);
+            [SGListeningLog() merge:plays completion:^(NSUInteger added, NSError *error) {
+                (void)error;
+                SGLog(@"stats: %lu plays in %lu files, %lu new", (unsigned long)plays.count, (unsigned long)files, (unsigned long)added);
+                [page.tableView reloadData];
+                showAlert(@"Imported", [NSString stringWithFormat:@"%@ added from %lu %@, %lu skipped as already here.", playsText(added),
+                                       (unsigned long)files, files == 1 ? @"file" : @"files", (unsigned long)(plays.count - added)]);
+            }];
         });
     });
 }
