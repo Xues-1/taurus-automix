@@ -358,3 +358,33 @@ NSString *SGLyricsSimplifiedTitle(NSString *title) {
     }
     return changed && clean.length ? clean : title;
 }
+
+NSString *SGLyricsShownTranslationFor(NSString *translation, NSString *shownText) {
+    NSString *trimmed = [translation stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!trimmed.length) return nil;
+    NSString *base = [shownText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (base.length && [trimmed caseInsensitiveCompare:base] == NSOrderedSame) return nil;
+    return trimmed;
+}
+
+SGKaraokeTiming SGKaraokePublishedTiming(NSArray<SGKaraokeLine *> *lines) {
+    return SGKaraokeLinesTiming(lines);
+}
+
+NSInteger SGKaraokePublishedLead(NSArray<SGKaraokeLine *> *lines, NSInteger position, NSInteger *msToChange) {
+    if (!lines.count) {
+        if (msToChange) *msToChange = 0;
+        return -1;
+    }
+    NSInteger lead = SGKaraokeLeadLine(lines, position);
+    if (msToChange) {
+        NSInteger nextMs = 0;
+        NSInteger nextIdx = lead + 1;
+        if (nextIdx >= 0 && (NSUInteger)nextIdx < lines.count) {
+            NSInteger start = lines[(NSUInteger)nextIdx].start;
+            if (start > position) nextMs = start - position;
+        }
+        *msToChange = nextMs;
+    }
+    return lead;
+}

@@ -172,6 +172,10 @@ extern SGLyricsAsk SGLrcLibAsk;
 extern SGLyricsAsk SGSpicyLyricsAsk;
 extern SGLyricsAsk SGQQMusicAsk;
 extern SGLyricsAsk SGKuGouAsk;
+extern SGLyricsAsk SGAlsongAsk;
+void SGAlsongSearch(NSString *title, NSString *artist, void (^done)(NSArray<NSDictionary *> *records));
+void SGAlsongFetchByID(NSString *lyricID, void (^done)(SGLyricsResult *result));
+void SGLrcLibSearch(NSString *title, NSString *artist, NSInteger seconds, void (^done)(NSArray<NSDictionary *> *records));
 
 // LrcLib.m. Timed LRC as a synced result, nil when no line in it is timed.
 SGLyricsResult *SGLyricsLRCResult(NSString *lrc);

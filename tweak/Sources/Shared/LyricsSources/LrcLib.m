@@ -171,3 +171,26 @@ SGLyricsAsk SGLrcLibAsk = ^(SGLyricsQuery *query, void (^done)(SGLyricsResult *r
         done(result);
     });
 };
+
+void SGLrcLibSearch(NSString *title, NSString *artist, NSInteger seconds, void (^done)(NSArray<NSDictionary *> *records)) {
+    (void)seconds;
+    NSString *t = [title stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+    if (!t.length) { done(@[]); return; }
+    NSMutableDictionary<NSString *, NSString *> *params = [NSMutableDictionary dictionaryWithObject:t forKey:@"track_name"];
+    NSString *a = [artist stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (a.length) params[@"artist_name"] = a;
+    SGLyricsGetJSON(SGLyricsURL(kSearch, params), headers(), ^(id found) {
+        if (![found isKindOfClass:NSArray.class]) { done(@[]); return; }
+        NSMutableArray<NSDictionary *> *out = [NSMutableArray array];
+        for (id item in (NSArray *)found) {
+            if (![item isKindOfClass:NSDictionary.class]) continue;
+            if ([item[@"instrumental"] boolValue]) continue;
+            NSString *synced = [item[@"syncedLyrics"] isKindOfClass:NSString.class] ? item[@"syncedLyrics"] : nil;
+            NSString *plain = [item[@"plainLyrics"] isKindOfClass:NSString.class] ? item[@"plainLyrics"] : nil;
+            if (!synced.length && !plain.length) continue;
+            [out addObject:item];
+            if (out.count >= 25) break;
+        }
+        done(out);
+    });
+}

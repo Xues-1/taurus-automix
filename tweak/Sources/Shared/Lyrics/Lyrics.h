@@ -100,3 +100,11 @@ SPTPlayerTrack *SGKaraokeTrackFor(NSString *trackID);
 // Keeps a track seen elsewhere, so a source can name it before the player has reported it.
 void SGKaraokeRememberTrack(SPTPlayerTrack *track);
 NSString *SGLyricsSimplifiedTitle(NSString *title);
+#define SGKeyLyricsSimplifyTitles @"spotifyglass.simplifyTitles"
+extern NSNotificationName const SGSimplifyTitlesDidChangeNotification;
+SGModRow *SGSimplifyTitlesRow(void);
+
+extern NSNotificationName const SGLyricsOffsetsDidChangeNotification;
+NSInteger SGLyricsTrackOffsetMs(NSString *trackID);
+void SGLyricsSetTrackOffsetMs(NSString *trackID, NSInteger ms);
+NSInteger SGKaraokeTotalDelayMs(NSString *trackID);

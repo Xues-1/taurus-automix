@@ -7,6 +7,9 @@
 #import "Shared/Concerts/Concerts.h"
 #import "Shared/Gestures/Gestures.h"
 #import "Shared/Lyrics/Lyrics.h"
+#import "Shared/LyricsBackground/LyricsBackgroundSettings.h"
+#import "Shared/LyricsPiP/LyricsPiP.h"
+#import "Redesigned/Lyrics/LyricsTools.h"
 #import "Shared/LyricsMeanings/Meanings.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
 #import "Shared/Fonts/Fonts.h"
@@ -129,9 +132,13 @@ UIViewController *SGLyricsSettingsPage(void) {
         landscape.changed = ^(BOOL on) { SGRPlayerLyricsOrientationChanged(); };
         [sections addObject:SGSection(@"Display", @[landscape,
             SGLyricsWordTimingRow(), SGLyricsRomanisedRow(), SGLyricsDelayRow(),
+            SGRLyricsKeepAwakeRow(), SGRLyricsFullRateRow(),
             SGRLyricsTextSizesRow(), SGLyricsTranslationLanguageRow(), SGLyricsMeaningsRow(), SGLyricsMeaningMarkersRow()])];
         [sections addObject:SGSection(@"Translation", @[SGTranslateEverySongRow(), SGGeminiKeyRow(), SGSavedTranslationsRow()])];
     }
+    NSMutableArray *pipRows = [NSMutableArray arrayWithObject:SGLyricsPiPRow()];
+    [pipRows addObjectsFromArray:SGLyricsBackgroundRows(@"spotifyglass.lyrics.bg")];
+    [sections addObject:SGSection(@"Lyrics PiP & Background", pipRows)];
     [sections addObject:SGSection(nil, more)];
     // The redesign's page leads with a live preview of the lyrics, a glass pill to search the song it plays,
     // the presets and the sliders and font behind the Adjust button; every change applies to the app's lyrics at once.
@@ -163,6 +170,7 @@ UIViewController *SGPlayerSettingsPage(void) {
     NSMutableArray<SGModRow *> *browsing = [NSMutableArray arrayWithObject:SGWithSymbol(SGAlphaIndexRow(), @"textformat.abc")];
     if (!native) {
         [browsing addObject:SGWithSymbol(SGSwitchRow(@"Upcoming concerts", @"Show an artist's tour dates under their name", SGKeyConcerts), @"ticket")];
+        [browsing addObject:SGWithSymbol(SGSimplifyTitlesRow(), @"text.badge.minus")];
     }
     [sections addObject:SGNotedSection(@"Browsing", browsing, @"Applies after you restart Spotify.")];
     [sections addObject:SGNotedSection(@"Lossless", @[

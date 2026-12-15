@@ -66,3 +66,37 @@ SGModRow *SGLyricsDelayRow(void) {
                        ^(double value) { SGSetInt(SGKeyLyricsDelay, lround(value)); },
                        ^NSString *(double value) { return [NSString stringWithFormat:@"%ld ms", lround(value)]; });
 }
+
+NSNotificationName const SGSimplifyTitlesDidChangeNotification = @"spotifyglass.simplifyTitlesDidChange";
+NSNotificationName const SGLyricsOffsetsDidChangeNotification = @"spotifyglass.lyrics.offsetsDidChange";
+static NSString *const kTrackOffsetsKey = @"spotifyglass.lyrics.trackOffsets";
+
+SGModRow *SGSimplifyTitlesRow(void) {
+    SGModRow *row = SGOptionRow(@"Simplify song titles", @"Without (feat. …), Remastered and the like", SGKeyLyricsSimplifyTitles);
+    row.changed = ^(BOOL on) {
+        [NSNotificationCenter.defaultCenter postNotificationName:SGSimplifyTitlesDidChangeNotification object:nil];
+    };
+    return row;
+}
+
+NSInteger SGLyricsTrackOffsetMs(NSString *trackID) {
+    if (!trackID.length) return 0;
+    NSDictionary *map = [NSUserDefaults.standardUserDefaults dictionaryForKey:kTrackOffsetsKey];
+    id val = map[trackID];
+    return [val respondsToSelector:@selector(integerValue)] ? [val integerValue] : 0;
+}
+
+void SGLyricsSetTrackOffsetMs(NSString *trackID, NSInteger ms) {
+    if (!trackID.length) return;
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSMutableDictionary *map = [[defaults dictionaryForKey:kTrackOffsetsKey] mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (ms == 0) [map removeObjectForKey:trackID];
+    else map[trackID] = @(ms);
+    if (map.count) [defaults setObject:map forKey:kTrackOffsetsKey];
+    else [defaults removeObjectForKey:kTrackOffsetsKey];
+    [NSNotificationCenter.defaultCenter postNotificationName:SGLyricsOffsetsDidChangeNotification object:trackID];
+}
+
+NSInteger SGKaraokeTotalDelayMs(NSString *trackID) {
+    return SGKaraokeDelayMs() + SGLyricsTrackOffsetMs(trackID);
+}

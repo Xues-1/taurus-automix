@@ -10,6 +10,8 @@
 #import "Core/SGCore.h"
 #import "Settings/SGPageStyle.h"
 #import "SGRKaraokeView.h"
+#import "Redesigned/Lyrics/LyricsTools.h"
+#import "Shared/LyricsPiP/LyricsPiP.h"
 #import "LyricsText.h"
 #import "LyricsLook.h"
 #import "MeaningSheet.h"
@@ -1733,6 +1735,26 @@ static BOOL lyricsAreForeign(NSArray<SGKaraokeLine *> *lines, NSString *language
                 SGLyricsTranslateWithGemini(track, lines, to, done);
             });
         }
+    }
+    if (_track.length) {
+        NSString *trackCopy = [_track copy];
+        __weak SGRKaraokeView *weakSelf = self;
+        NSString *syncSub = SGRLyricsSyncSummary(trackCopy);
+        UIAction *syncAction = [UIAction actionWithTitle:@"Sync Lyrics" image:[UIImage systemImageNamed:@"timer"] identifier:nil handler:^(UIAction *a) {
+            SGRShowLyricsSync(trackCopy);
+        }];
+        if (syncSub.length) syncAction.subtitle = syncSub;
+        [items addObject:syncAction];
+        UIAction *searchAction = SGRLyricsSearchAction(trackCopy);
+        if (searchAction) [items addObject:searchAction];
+        if (_lines.count) {
+            [items addObject:[UIAction actionWithTitle:@"Edit Lyrics" image:[UIImage systemImageNamed:@"pencil"] identifier:nil handler:^(UIAction *a) {
+                SGRShowLyricsEditor(trackCopy);
+            }]];
+        }
+        [items addObject:[UIAction actionWithTitle:SGLyricsPiPMenuTitle() image:[UIImage systemImageNamed:@"pip"] identifier:nil handler:^(UIAction *a) {
+            SGLyricsPiPToggle(weakSelf);
+        }]];
     }
     _extras.menu = [UIMenu menuWithChildren:items];
     _extras.hidden = _extrasHidden;
