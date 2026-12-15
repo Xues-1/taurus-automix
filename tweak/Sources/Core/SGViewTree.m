@@ -88,39 +88,58 @@ BOOL SGIsRow(UIView *view) {
     return [view isKindOfClass:UIStackView.class] && view.bounds.size.width > 200 && ((UIStackView *)view).arrangedSubviews.count >= 2;
 }
 
-// Depth first, as SGForEachView walks, stopping at the first view `match` accepts.
-static UIView *firstMatch(UIView *view, BOOL (^match)(UIView *view)) {
+UIView *SGFirstView(UIView *view, BOOL (^match)(UIView *view)) {
+    if (!view) return nil;
     if (match(view)) return view;
     for (UIView *sub in view.subviews) {
-        UIView *found = firstMatch(sub, match);
+        UIView *found = SGFirstView(sub, match);
         if (found) return found;
     }
     return nil;
 }
 
 UIStackView *SGRowIn(UIView *host) {
-    return (UIStackView *)firstMatch(host, ^BOOL(UIView *v) { return SGIsRow(v); });
+    return (UIStackView *)SGFirstView(host, ^BOOL(UIView *v) { return SGIsRow(v); });
 }
 
-BOOL SGClassNamed(Class cls, NSString *marker) {
+typedef NS_ENUM(NSUInteger, SGNameTest) { SGContains, SGEndsWith, SGEquals, SGStartsWith, SGNameTestCount };
+
+static BOOL classAnswer(Class cls, NSString *marker, SGNameTest test) {
     if (!cls || !marker) return NO;
-    // Markers are literals, so the outer level goes by the pointer and never hashes the string.
-    static NSMapTable<NSString *, NSMutableDictionary *> *cache;
+    static CFMutableDictionaryRef caches[SGNameTestCount];
     static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
+    const void *key = (__bridge const void *)marker, *type = (__bridge const void *)cls;
     os_unfair_lock_lock(&lock);
-    if (!cache) cache = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsOpaqueMemory | NSPointerFunctionsOpaquePersonality
-                                              valueOptions:NSPointerFunctionsStrongMemory];
-    NSMutableDictionary *answers = [cache objectForKey:marker];
-    if (!answers) [cache setObject:(answers = [NSMutableDictionary dictionary]) forKey:marker];
-    NSNumber *answer = answers[(id<NSCopying>)cls];
-    if (!answer) answers[(id<NSCopying>)cls] = answer = @([NSStringFromClass(cls) containsString:marker]);
-    BOOL matches = answer.boolValue;
+    CFMutableDictionaryRef cache = caches[test];
+    if (!cache) caches[test] = cache = CFDictionaryCreateMutable(NULL, 0, NULL, &kCFTypeDictionaryValueCallBacks);
+    CFMutableDictionaryRef answers = (CFMutableDictionaryRef)CFDictionaryGetValue(cache, key);
+    if (!answers) {
+        answers = CFDictionaryCreateMutable(NULL, 0, NULL, NULL);
+        CFDictionarySetValue(cache, key, answers);
+        CFRelease(answers);
+    }
+    const void *answer = CFDictionaryGetValue(answers, type);
+    os_unfair_lock_unlock(&lock);
+    if (answer) return answer == kCFBooleanTrue;
+
+    // Class realization and string operations may run arbitrary ObjC code; never hold the lock for them.
+    NSString *name = NSStringFromClass(cls);
+    BOOL matches = test == SGContains ? [name containsString:marker] :
+                   test == SGEndsWith ? [name hasSuffix:marker] :
+                   test == SGEquals ? [name isEqualToString:marker] : [name hasPrefix:marker];
+    os_unfair_lock_lock(&lock);
+    CFDictionarySetValue(answers, type, matches ? kCFBooleanTrue : kCFBooleanFalse);
     os_unfair_lock_unlock(&lock);
     return matches;
 }
 
+BOOL SGClassNamed(Class cls, NSString *marker) { return classAnswer(cls, marker, SGContains); }
+BOOL SGClassEndsWith(Class cls, NSString *suffix) { return classAnswer(cls, suffix, SGEndsWith); }
+BOOL SGClassIs(Class cls, NSString *name) { return classAnswer(cls, name, SGEquals); }
+BOOL SGClassStartsWith(Class cls, NSString *prefix) { return classAnswer(cls, prefix, SGStartsWith); }
+
 BOOL SGHasClass(UIView *root, NSString *marker) {
-    return firstMatch(root, ^BOOL(UIView *v) { return SGClassNamed(v.class, marker); }) != nil;
+    return SGFirstView(root, ^BOOL(UIView *v) { return SGClassNamed(v.class, marker); }) != nil;
 }
 
 @interface SGWeakBox : NSObject
@@ -135,7 +154,7 @@ UIView *SGFindRemembered(UIView *root, const void *key, BOOL (^match)(UIView *vi
     SGWeakBox *box = objc_getAssociatedObject(root, key);
     UIView *cached = box.value;
     if (cached && match(cached) && [cached isDescendantOfView:root]) return cached;
-    UIView *found = firstMatch(root, match);
+    UIView *found = SGFirstView(root, match);
     if (!found) return nil;
     if (!box) {
         box = [SGWeakBox new];
@@ -201,4 +220,156 @@ BOOL SGIsBaseSurface(CGColorRef color) {
 BOOL SGLooksLikeCard(UIView *view, CGColorRef color) {
     CGSize size = view.bounds.size;
     return size.height >= 40 && size.height <= 140 && size.width >= 200 && SGIsVisibleColor(color);
+}
+
+NSNotificationName const SGSceneActivityDidChangeNotification = @"spotifyglass.sceneActivityDidChange";
+
+static char kDeferredRefreshesKey;
+static BOOL sg_sceneAppInactive;
+static NSHashTable *sg_inactiveScenes;
+static NSHashTable<UIView *> *sg_deferredHosts;
+
+static id sceneOfWindow(UIWindow *window) {
+    return [window respondsToSelector:@selector(windowScene)] ? window.windowScene : nil;
+}
+
+static void flushAllOnHost(UIView *host) {
+    if (!host || !SGViewForegroundActive(host)) return;
+    NSMutableDictionary<NSValue *, void (^)(UIView *)> *pending = objc_getAssociatedObject(host, &kDeferredRefreshesKey);
+    if (!pending.count) return;
+    NSArray<void (^)(UIView *)> *blocks = pending.allValues;
+    objc_setAssociatedObject(host, &kDeferredRefreshesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [sg_deferredHosts removeObject:host];
+    for (void (^refresh)(UIView *) in blocks) {
+        if (!SGViewForegroundActive(host)) break;
+        refresh(host);
+    }
+}
+
+static void flushDeferredForScene(id scene) {
+    if (!SGAppForegroundActive()) return;
+    for (UIView *host in [sg_deferredHosts.allObjects copy]) {
+        if (scene && sceneOfWindow(host.window) != scene) continue;
+        flushAllOnHost(host);
+    }
+}
+
+static void ensureSceneActivityObservers(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        sg_inactiveScenes = [NSHashTable weakObjectsHashTable];
+        sg_deferredHosts = [NSHashTable weakObjectsHashTable];
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        NSArray<NSNotificationName> *appEvents = @[
+            UIApplicationWillResignActiveNotification,
+            UIApplicationDidEnterBackgroundNotification,
+            UIApplicationDidBecomeActiveNotification,
+        ];
+        for (NSNotificationName name in appEvents) {
+            [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+                BOOL active = [note.name isEqualToString:UIApplicationDidBecomeActiveNotification];
+                dispatch_block_t apply = ^{
+                    sg_sceneAppInactive = !active;
+                    if (active) flushDeferredForScene(nil);
+                    [NSNotificationCenter.defaultCenter postNotificationName:SGSceneActivityDidChangeNotification object:nil];
+                };
+                if (NSThread.isMainThread) apply();
+                else dispatch_async(dispatch_get_main_queue(), apply);
+            }];
+        }
+        NSArray<NSNotificationName> *sceneEvents = @[
+            UISceneWillDeactivateNotification,
+            UISceneDidEnterBackgroundNotification,
+            UISceneDidDisconnectNotification,
+            UISceneDidActivateNotification,
+        ];
+        for (NSNotificationName name in sceneEvents) {
+            [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+                id scene = note.object;
+                if (!scene) return;
+                BOOL active = [note.name isEqualToString:UISceneDidActivateNotification];
+                dispatch_block_t apply = ^{
+                    if (active) [sg_inactiveScenes removeObject:scene];
+                    else [sg_inactiveScenes addObject:scene];
+                    if (active) flushDeferredForScene(scene);
+                    [NSNotificationCenter.defaultCenter postNotificationName:SGSceneActivityDidChangeNotification object:scene];
+                };
+                if (NSThread.isMainThread) apply();
+                else dispatch_async(dispatch_get_main_queue(), apply);
+            }];
+        }
+    });
+}
+
+__attribute__((constructor)) static void sgSceneActivityStart(void) {
+    ensureSceneActivityObservers();
+}
+
+BOOL SGAppForegroundActive(void) {
+    ensureSceneActivityObservers();
+    UIApplication *app = UIApplication.sharedApplication;
+    return !sg_sceneAppInactive && (!app || app.applicationState == UIApplicationStateActive);
+}
+
+BOOL SGViewForegroundActive(UIView *view) {
+    ensureSceneActivityObservers();
+    if (!view) return NO;
+    UIWindow *window = view.window;
+    if (!window || !SGAppForegroundActive()) return NO;
+    id scene = sceneOfWindow(window);
+    if (!scene) return YES;
+    if ([sg_inactiveScenes containsObject:scene]) return NO;
+    if ([scene respondsToSelector:@selector(activationState)] &&
+        [(UIScene *)scene activationState] != UISceneActivationStateForegroundActive) return NO;
+    return YES;
+}
+
+void SGViewDeferRefresh(UIView *host, const void *key, void (^refresh)(UIView *host)) {
+    ensureSceneActivityObservers();
+    if (!host || !key || !refresh) return;
+    NSMutableDictionary<NSValue *, void (^)(UIView *)> *pending = objc_getAssociatedObject(host, &kDeferredRefreshesKey);
+    if (!pending) {
+        pending = [NSMutableDictionary dictionaryWithCapacity:2];
+        objc_setAssociatedObject(host, &kDeferredRefreshesKey, pending, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    pending[[NSValue valueWithPointer:key]] = [refresh copy];
+    [sg_deferredHosts addObject:host];
+}
+
+void SGViewClearPendingRefresh(UIView *host, const void *key) {
+    if (!host || !key) return;
+    NSMutableDictionary<NSValue *, void (^)(UIView *)> *pending = objc_getAssociatedObject(host, &kDeferredRefreshesKey);
+    if (!pending.count) return;
+    [pending removeObjectForKey:[NSValue valueWithPointer:key]];
+    if (!pending.count) {
+        objc_setAssociatedObject(host, &kDeferredRefreshesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [sg_deferredHosts removeObject:host];
+    }
+}
+
+void SGViewFlushPendingRefresh(UIView *host, const void *key) {
+    ensureSceneActivityObservers();
+    if (!host || !key || !SGViewForegroundActive(host)) return;
+    NSMutableDictionary<NSValue *, void (^)(UIView *)> *pending = objc_getAssociatedObject(host, &kDeferredRefreshesKey);
+    if (!pending.count) return;
+    NSValue *box = [NSValue valueWithPointer:key];
+    void (^refresh)(UIView *) = pending[box];
+    if (!refresh) return;
+    [pending removeObjectForKey:box];
+    if (!pending.count) {
+        objc_setAssociatedObject(host, &kDeferredRefreshesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [sg_deferredHosts removeObject:host];
+    }
+    refresh(host);
+}
+
+static char kRedactsDiagnosticTextKey;
+
+void SGViewSetRedactsDiagnosticText(UIView *view, BOOL redact) {
+    if (!view) return;
+    objc_setAssociatedObject(view, &kRedactsDiagnosticTextKey, redact ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+BOOL SGViewRedactsDiagnosticText(UIView *view) {
+    return view ? [objc_getAssociatedObject(view, &kRedactsDiagnosticTextKey) boolValue] : NO;
 }

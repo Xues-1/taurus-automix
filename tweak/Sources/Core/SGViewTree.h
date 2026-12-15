@@ -2,6 +2,8 @@
 #import <UIKit/UIKit.h>
 
 void SGForEachView(UIView *view, void (^fn)(UIView *));
+// First depth-first match, including the root. No later sibling is visited.
+UIView *SGFirstView(UIView *root, BOOL (^match)(UIView *view));
 // First table in depth-first order, testing the view before the cutoff. A limit of 5
 // descends from depths 0...5 and can therefore match a table at depth 6.
 UITableView *SGTableIn(UIView *view, NSInteger remainingDepth);
@@ -14,9 +16,13 @@ BOOL SGShownUnder(UIView *view, UIView *root);
 BOOL SGIsRow(UIView *view);
 // The first row (SGIsRow) under `host`.
 UIStackView *SGRowIn(UIView *host);
-// Whether `cls`'s name contains `marker`, worked out once per class and marker. `marker`
-// must be a string literal: answers are kept by its address.
+// Whether `cls`'s name contains `marker`, cached per class and marker on any thread.
+// `marker` must be a string literal: answers are kept by its address.
 BOOL SGClassNamed(Class cls, NSString *marker);
+// Same literal-marker and threading contract as SGClassNamed.
+BOOL SGClassEndsWith(Class cls, NSString *suffix);
+BOOL SGClassIs(Class cls, NSString *name);
+BOOL SGClassStartsWith(Class cls, NSString *prefix);
 // Resolve once at the hook site. Only a unique replacement for the file discriminator qualifies.
 Class SGFileprivateViewClass(const char *exactName, Class base);
 // Whether any view under `root` has `marker` in its class name.
@@ -37,3 +43,21 @@ BOOL SGIsLightColor(CGColorRef color);
 BOOL SGIsBaseSurface(CGColorRef color);
 // A painted, card-sized view: the now playing bar's card, for one.
 BOOL SGLooksLikeCard(UIView *view, CGColorRef color);
+
+// Posted on the main thread when app activity or a window scene's activation state changes.
+// object is the affected UIScene when scene-specific, or nil when app-wide.
+extern NSNotificationName const SGSceneActivityDidChangeNotification;
+// Whether the app is foreground-active (main thread).
+BOOL SGAppForegroundActive(void);
+// Whether `view` is attached to a window whose scene (when present) and app are foreground-active.
+BOOL SGViewForegroundActive(UIView *view);
+// Coalesce one pending refresh per (host, key) while `host` is inactive or detached. `host` is held
+// weakly so a discarded host is never retained or refreshed. Runs once when the host's scene and app
+// become foreground-active, or immediately on reattachment via SGViewFlushPendingRefresh.
+void SGViewDeferRefresh(UIView *host, const void *key, void (^refresh)(UIView *host));
+void SGViewClearPendingRefresh(UIView *host, const void *key);
+void SGViewFlushPendingRefresh(UIView *host, const void *key);
+// Marks `view` (and its subtree) so diagnostic screen dumps redact its text and accessibility labels
+// without altering live UIKit or VoiceOver values.
+void SGViewSetRedactsDiagnosticText(UIView *view, BOOL redact);
+BOOL SGViewRedactsDiagnosticText(UIView *view);
