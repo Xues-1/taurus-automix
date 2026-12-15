@@ -36,6 +36,10 @@ CGRect SGRNowPlayingCardFrameIn(UIView *host, CGFloat *radius) {
     return [host convertRect:glass.bounds fromView:glass];
 }
 
+CGRect SGRLegacyNowPlayingTouchRect(UIView *host) {
+    return sg_cardGlass.window && sg_cardGlass.window == host.window ? [host convertRect:sg_cardGlass.bounds fromView:sg_cardGlass] : CGRectNull;
+}
+
 static CGRect dockedMiniCoverFrameIn(UIView *host);
 
 CGRect SGRNowPlayingArtworkFrameIn(UIView *host) {
