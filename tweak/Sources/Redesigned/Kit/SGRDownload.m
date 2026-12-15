@@ -50,14 +50,14 @@ BOOL SGRReadDownload(UIView *source, SGRDownloadState *state, CGFloat *progress)
     // it does while waiting. A value outside the cases leaves the arrow.
     __block UIView *button = nil;
     __block BOOL plain = NO;
-    if (source) SGForEachView(source, ^(UIView *v) {
-        if (button) return;
+    if (source) SGFirstView(source, ^BOOL(UIView *v) {
         NSString *identifier = v.accessibilityIdentifier;
         if ([identifier hasPrefix:kIdentifierPrefix]) button = v;
         else if ([identifier hasPrefix:kPlainIdentifier]) {
             button = v;
             plain = YES;
         }
+        return button != nil;
     });
     if (!button) return NO;
     SGRDownloadState said = SGRDownloadNone;
@@ -155,16 +155,83 @@ static UIColor *tintFor(SGRDownloadState state) {
     return state == SGRDownloadDownloaded ? SGRAccent() : SGRPrimary();
 }
 
+@class SGRDownloadGlyph;
+static BOOL sg_downloadInactive;
+static NSHashTable<SGRDownloadGlyph *> *sg_downloadGlyphs;
+static NSHashTable *sg_downloadBackgroundedScenes;
+
+static id downloadWindowScene(UIWindow *window) {
+    return [window respondsToSelector:@selector(windowScene)] ? window.windowScene : nil;
+}
+
+static BOOL downloadViewIsActive(UIView *view) {
+    UIApplication *app = UIApplication.sharedApplication;
+    if (sg_downloadInactive || (app && app.applicationState != UIApplicationStateActive)) return NO;
+    id scene = downloadWindowScene(view.window);
+    if (!scene) return YES;
+    if ([sg_downloadBackgroundedScenes containsObject:scene]) return NO;
+    return !([scene respondsToSelector:@selector(activationState)] &&
+             [(UIWindowScene *)scene activationState] == UISceneActivationStateBackground);
+}
+
 @implementation SGRDownloadGlyph {
     UIImageView *_symbol;
     UIView *_ring;
     CAShapeLayer *_track, *_arc, *_stop;
+    CGFloat _progress;
+    BOOL _pendingSwap;
+    BOOL _paused;
+    BOOL _snapNextShow;
     // Bumped on every change of state, so a swap still waiting for the ring to close knows it is stale.
     NSUInteger _generation;
 }
 
+static void ensureDownloadActivityObserver(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        sg_downloadBackgroundedScenes = [NSHashTable weakObjectsHashTable];
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        for (NSString *name in @[UIApplicationWillResignActiveNotification, UIApplicationDidEnterBackgroundNotification, UIApplicationDidBecomeActiveNotification]) {
+            [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+                BOOL active = [note.name isEqualToString:UIApplicationDidBecomeActiveNotification];
+                dispatch_block_t apply = ^{
+                    sg_downloadInactive = !active;
+                    for (SGRDownloadGlyph *glyph in [sg_downloadGlyphs allObjects]) {
+                        if (active) [glyph sgr_resumeActivity];
+                        else [glyph sgr_pauseActivity];
+                    }
+                };
+                if (NSThread.isMainThread) apply();
+                else dispatch_async(dispatch_get_main_queue(), apply);
+            }];
+        }
+        for (NSString *name in @[UISceneDidEnterBackgroundNotification, UISceneWillEnterForegroundNotification, UISceneDidActivateNotification]) {
+            [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+                id scene = note.object;
+                if (!scene) return;
+                BOOL backgrounded = [note.name isEqualToString:UISceneDidEnterBackgroundNotification];
+                dispatch_block_t apply = ^{
+                    if (backgrounded) [sg_downloadBackgroundedScenes addObject:scene];
+                    else [sg_downloadBackgroundedScenes removeObject:scene];
+                    for (SGRDownloadGlyph *glyph in [sg_downloadGlyphs allObjects]) {
+                        if (downloadWindowScene(glyph.window) != scene) continue;
+                        if (backgrounded) [glyph sgr_pauseActivity];
+                        else [glyph sgr_resumeActivity];
+                    }
+                };
+                if (NSThread.isMainThread) apply();
+                else dispatch_async(dispatch_get_main_queue(), apply);
+            }];
+        }
+    });
+}
+
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
+    ensureDownloadActivityObserver();
+    if (!sg_downloadGlyphs) sg_downloadGlyphs = [NSHashTable weakObjectsHashTable];
+    [sg_downloadGlyphs addObject:self];
+    _progress = -1;
     self.userInteractionEnabled = NO;
     self.isAccessibilityElement = NO;
 
@@ -227,29 +294,80 @@ static UIColor *tintFor(SGRDownloadState state) {
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     // Core Animation drops a repeating animation when the layer leaves the window; the turning ring is put
-    // back on the way in.
-    if (self.window && _showsState && _state == SGRDownloadWaiting) [self sgr_setProgress:-1 animated:NO];
+    // back on the way in when the app and owning scene are active.
+    if (!self.window) {
+        _paused = YES;
+        [_arc removeAnimationForKey:@"sgr.spin"];
+    } else if (downloadViewIsActive(self)) {
+        [self sgr_resumeActivity];
+    } else {
+        [self sgr_pauseActivity];
+    }
+}
+
+- (void)sgr_pauseActivity {
+    _paused = YES;
+    [_arc removeAnimationForKey:@"sgr.spin"];
+    [_arc removeAnimationForKey:@"sgr.close"];
+    if (!_pendingSwap) return;
+    _pendingSwap = NO;
+    ++_generation;
+    [_ring.layer removeAllAnimations];
+    [_symbol.layer removeAllAnimations];
+    BOOL ring = isRing(_state);
+    _ring.hidden = !ring;
+    _symbol.hidden = ring;
+    _ring.alpha = _symbol.alpha = 1;
+    _ring.transform = _symbol.transform = CGAffineTransformIdentity;
+    if (ring) {
+        [self sgr_setProgress:_state == SGRDownloadDownloading ? _progress : -1 animated:NO];
+    } else {
+        [_arc removeAllAnimations];
+        _symbol.image = symbolFor(_state);
+        _symbol.tintColor = tintFor(_state);
+    }
+}
+
+- (void)sgr_resumeActivity {
+    if (!downloadViewIsActive(self) || !self.window) return;
+    if (_paused && _beforeReveal) {
+        _snapNextShow = YES;
+        BOOL confirmed = _beforeReveal();
+        _snapNextShow = NO;
+        if (!confirmed) return;
+    }
+    _paused = NO;
+    if (!_showsState) return;
+    if (_state == SGRDownloadWaiting) [self sgr_setProgress:-1 animated:NO];
 }
 
 // The ring: a known fraction fills it from the top; none turns a short arc round and round.
 - (void)sgr_setProgress:(CGFloat)progress animated:(BOOL)animated {
+    _progress = progress;
     BOOL turning = progress < 0;
+    BOOL active = downloadViewIsActive(self);
     [CATransaction begin];
     if (turning) {
         [CATransaction setDisableActions:YES];
         _arc.strokeEnd = 0.28;
-        if (![_arc animationForKey:@"sgr.spin"]) {
-            CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
-            spin.fromValue = @0;
-            spin.toValue = @(2 * M_PI);
-            spin.duration = 1;
-            spin.repeatCount = HUGE_VALF;
-            [_arc addAnimation:spin forKey:@"sgr.spin"];
+        if (active && self.window) {
+            if (![_arc animationForKey:@"sgr.spin"]) {
+                CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+                spin.fromValue = @0;
+                spin.toValue = @(2 * M_PI);
+                spin.duration = 1;
+                spin.repeatCount = HUGE_VALF;
+                // A waiting download can turn for minutes: a small arc needs no 120 Hz to look smooth.
+                spin.preferredFrameRateRange = CAFrameRateRangeMake(30, 60, 60);
+                [_arc addAnimation:spin forKey:@"sgr.spin"];
+            }
+        } else {
+            [_arc removeAnimationForKey:@"sgr.spin"];
         }
     } else {
         BOOL wasTurning = [_arc animationForKey:@"sgr.spin"] != nil;
         [_arc removeAnimationForKey:@"sgr.spin"];
-        if (animated && !wasTurning) {
+        if (animated && active && !wasTurning) {
             [CATransaction setAnimationDuration:kProgressEase];
             [CATransaction setAnimationTimingFunction:[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear]];
         } else {
@@ -264,7 +382,10 @@ static UIColor *tintFor(SGRDownloadState state) {
     BOOL had = _showsState;
     SGRDownloadState old = _state;
     BOOL ring = isRing(state), wasRing = had && isRing(old);
-    animated = animated && had && self.window != nil;
+    BOOL active = downloadViewIsActive(self);
+    BOOL snap = _snapNextShow || (active && _paused);
+    if (active) _paused = NO;
+    animated = animated && !snap && had && self.window != nil && active;
 
     if (had && state == old) {
         if (ring) [self sgr_setProgress:state == SGRDownloadDownloading ? progress : -1 animated:animated];
@@ -272,6 +393,7 @@ static UIColor *tintFor(SGRDownloadState state) {
     }
     _state = state;
     _showsState = YES;
+    _pendingSwap = NO;
     NSUInteger generation = ++_generation;
     [_arc removeAnimationForKey:@"sgr.close"];
 
@@ -305,10 +427,12 @@ static UIColor *tintFor(SGRDownloadState state) {
     UIView *outgoing = wasRing ? _ring : _symbol, *incoming = ring ? _ring : _symbol;
     BOOL closeRing = wasRing && state == SGRDownloadDownloaded;
     if (closeRing) [self sgr_closeRing];
+    _pendingSwap = closeRing;
     __weak SGRDownloadGlyph *weakSelf = self;
     void (^swap)(void) = ^{
         SGRDownloadGlyph *glyph = weakSelf;
         if (!glyph || glyph->_generation != generation) return;
+        glyph->_pendingSwap = NO;
         BOOL still = SGRReduceMotion();
         CGAffineTransform small = still ? CGAffineTransformIdentity : CGAffineTransformMakeScale(0.55, 0.55);
         if (ring) [glyph sgr_setProgress:state == SGRDownloadDownloading ? progress : -1 animated:NO];

@@ -36,5 +36,8 @@ BOOL SGRReadAddTo(UIView *source, BOOL *added);
 @interface SGRDownloadGlyph : UIView
 @property (nonatomic, readonly) SGRDownloadState state;
 @property (nonatomic, readonly) BOOL showsState;   // NO until the first -showState:
+// Invoked synchronously on first reveal after inactivity so an owner can reread Spotify before spinning resumes;
+// returning NO keeps rotation stopped until the owner later confirms the current state via -showState:.
+@property (nonatomic, copy) BOOL (^beforeReveal)(void);
 - (void)showState:(SGRDownloadState)state progress:(CGFloat)progress animated:(BOOL)animated;
 @end
