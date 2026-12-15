@@ -33,6 +33,7 @@ void SGLockScreenSetEffectiveArtwork(SGLockArtwork artwork);
 CGFloat SGLockScreenCoverArtworkScale(void);
 BOOL SGLockScreenCanvasLyricsEnabled(void);
 void SGLockScreenCanvasLyricsSetEnabled(BOOL enabled);
+@class SGModRow;
 SGModRow *SGLockScreenStarViewsRow(void);
 // Under Moving artwork with lyrics, LyricsArtwork.x says whether the playing track has no synced lines (YES), so
 // LockScreenMotion.x shows its moving artwork plain, as Moving artwork does, or has them (NO), so it takes it off
