@@ -44,6 +44,12 @@ void SGRNowPlayingBarFollowTabBar(void) {
     SGRNowPlayingBarRefresh();
 }
 
+UIView *SGRInlineGlassSource(CGFloat *shift) {
+    if (!SGBelowiOS26() || !sg_cardGlass.window) return nil;
+    if (shift) *shift = sg_cardGlass.transform.ty;
+    return sg_cardGlass;
+}
+
 static CGRect dockedMiniCoverFrameIn(UIView *host);
 
 CGRect SGRNowPlayingArtworkFrameIn(UIView *host) {

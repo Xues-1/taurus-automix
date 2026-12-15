@@ -26,3 +26,4 @@ void SGRDockNowPlayingCard(BOOL docked, CGRect row, UIView *host, BOOL animated)
 BOOL SGRNowPlayingAvailable(void);
 CGRect SGRLegacyNowPlayingTouchRect(UIView *host);
 void SGRNowPlayingBarFollowTabBar(void);
+UIView *SGRInlineGlassSource(CGFloat *shift);
