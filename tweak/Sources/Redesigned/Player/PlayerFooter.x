@@ -28,14 +28,9 @@
 #import "PlayerRouteModel.h"
 
 static inline BOOL SGRPlayerTwoColumns(void) { return NO; }
-static inline void SGRPlayerShowQueue(UIView *from, BOOL animated) {
-    (void)from; (void)animated;
-    SGRPlayerToggleQueuePage();
-}
 static inline void SGRPlayerToggleQueueSide(void) { SGRPlayerToggleQueuePage(); }
 static inline UIMenu *SGRPlayerLyricsHoldMenu(UIView *glyph) { (void)glyph; return nil; }
 static inline void SGRShownTitleRestyle(void) {}
-static inline void SGRVanish(UIView *view) { SGRPlayerVanish(view); }
 
 static const CGFloat kLyricsGlyphSize = 20;
 static const UIImageSymbolWeight kFooterGlyphWeight = UIImageSymbolWeightSemibold;
