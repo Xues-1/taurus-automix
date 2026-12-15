@@ -637,9 +637,7 @@ static void raiseHost(UIView *container) {
     _requestedAt = CACurrentMediaTime();
     sg_requesting = self;
     sg_requestedAt = _requestedAt;
-    // Speed and pitch's sheet test (and Edit info's) counts the ⋯'s touch, which the menu kept from Spotify's ⋯.
     if (self.libraryCreate) noteCreateSource(self.spotify);
-    else SGPlayerMenuMarkPlayers();
     if (self.libraryCreate) sg_dispatchingCreate = self;
     NSString *how = SGRFireControl(self.spotify);
     if (sg_dispatchingCreate == self) sg_dispatchingCreate = nil;
