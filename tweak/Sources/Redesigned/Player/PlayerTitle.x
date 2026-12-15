@@ -5,15 +5,10 @@
 #import "Core/SGCore.h"
 #import "Shared/Lyrics/Lyrics.h"
 
-static char kOriginalTitleKey, kOrigSetterKey;
+static char kOriginalTitleKey;
 static BOOL sg_simplifyTitles = NO;
 static __weak UILabel *sg_activeTitleLabel = nil;
 static NSMutableDictionary<NSString *, NSValue *> *sg_titleSetters;
-
-static UILabel *innerLabel(UIView *view) {
-    if ([view isKindOfClass:UILabel.class]) return (UILabel *)view;
-    return (UILabel *)SGFirstView(view, ^BOOL(UIView *v) { return [v isKindOfClass:UILabel.class]; });
-}
 
 static void applySimplifiedText(UILabel *label, NSString *raw) {
     if (!label) return;
