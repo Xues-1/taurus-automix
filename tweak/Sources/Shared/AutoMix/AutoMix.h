@@ -20,6 +20,7 @@ extern NSNotificationName const SGAutoMixStatusDidChangeNotification;
 BOOL SGAutoMixEnabled(void);
 BOOL SGAutoMixSupportedVersion(NSString *version);
 BOOL SGAutoMixRuntimeABISupported(void);
+BOOL SGAutoMixTier1Supported(void);
 BOOL SGAutoMixContextAllowed(NSString *uri);
 NSInteger SGAutoMixBlendSeconds(void);
 BOOL SGAutoMixUsesBeatMatching(void);

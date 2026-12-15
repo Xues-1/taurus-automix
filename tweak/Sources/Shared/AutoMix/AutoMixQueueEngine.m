@@ -76,8 +76,9 @@ static NSArray *buildGreedyAndTwoOptOrder(SGAutoMixTrackFeatures *anchor, NSArra
 
 static void computeMetrics(SGAutoMixTrackFeatures *anchor, NSArray *tracks,
                            NSDictionary<NSString *, SGAutoMixTrackFeatures *> *featMap,
-                           double *outMixableRatio, double *outAvgScore, BOOL *outAnySignal) {
-    NSUInteger pairs = 0, mixable = 0;
+                           double *outMixableRatio, double *outAvgScore, BOOL *outAnySignal,
+                           NSUInteger *outOctaveFoldedPairs) {
+    NSUInteger pairs = 0, mixable = 0, foldedPairs = 0;
     double scoreSum = 0.0;
     BOOL anySignal = NO;
     SGAutoMixTrackFeatures *prev = anchor;
@@ -87,6 +88,9 @@ static void computeMetrics(SGAutoMixTrackFeatures *anchor, NSArray *tracks,
         if (prev && cur) {
             BOOL sig = NO;
             double s = SGAutoMixPairCompatibilityScore(prev, cur, &sig);
+            double fold = 1.0;
+            double delta = SGAutoMixEffectiveTempoDelta(prev.fadeOutTempoBPM, cur.fadeInTempoBPM, &fold, NULL);
+            if (isfinite(delta) && fabs(fold - 1.0) > 0.01) foldedPairs++;
             if (sig) anySignal = YES;
             if (s >= kMixableThreshold) mixable++;
             scoreSum += s;
@@ -97,6 +101,7 @@ static void computeMetrics(SGAutoMixTrackFeatures *anchor, NSArray *tracks,
     if (outMixableRatio) *outMixableRatio = pairs > 0 ? (double)mixable / (double)pairs : 0.0;
     if (outAvgScore) *outAvgScore = pairs > 0 ? scoreSum / (double)pairs : 0.0;
     if (outAnySignal) *outAnySignal = anySignal;
+    if (outOctaveFoldedPairs) *outOctaveFoldedPairs = foldedPairs;
 }
 
 void SGAutoMixEngineComputeOrder(id currentTrack, NSArray *futureTracks, BOOL preserveHandQueue,
@@ -168,7 +173,7 @@ void SGAutoMixEngineComputeOrder(id currentTrack, NSArray *futureTracks, BOOL pr
 
         double baseMix = 0.0, baseAvg = 0.0;
         BOOL hasSig = NO;
-        computeMetrics(anchorFeat, contextWindow, featMap, &baseMix, &baseAvg, &hasSig);
+        computeMetrics(anchorFeat, contextWindow, featMap, &baseMix, &baseAvg, &hasSig, NULL);
 
         res.baselineMixableRatio = baseMix;
         res.hasAcousticSignals = hasSig;
@@ -187,7 +192,12 @@ void SGAutoMixEngineComputeOrder(id currentTrack, NSArray *futureTracks, BOOL pr
 
         NSArray *optimizedWindow = buildGreedyAndTwoOptOrder(anchorFeat, contextWindow, featMap);
         double optMix = 0.0, optAvg = 0.0;
-        computeMetrics(anchorFeat, optimizedWindow, featMap, &optMix, &optAvg, NULL);
+        NSUInteger foldedPairs = 0;
+        computeMetrics(anchorFeat, optimizedWindow, featMap, &optMix, &optAvg, NULL, &foldedPairs);
+        if (foldedPairs > 0) {
+            res.sourceBreakdown = [NSString stringWithFormat:@"%@ · %lu octave-folded",
+                                   res.sourceBreakdown, (unsigned long)foldedPairs];
+        }
 
         res.optimizedMixableRatio = optMix;
         res.averagePairScore = optAvg;

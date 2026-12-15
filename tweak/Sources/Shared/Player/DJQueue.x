@@ -685,16 +685,27 @@ void SGDJQueueNextSetTapped(void) {
 
 %hook ESPContextPlayerClientImpl
 - (id)getState:(id)request onResponse:(id)response {
-    NSString *context = [request respondsToSelector:@selector(contextURI)] ? SGURIString([request valueForKey:@"contextURI"]) : nil;
-    if ((!context.length || [context isEqual:SGDJContextURI]) && [request isKindOfClass:NSClassFromString(@"ESPGetStateRequest")]) {
-        for (NSString *cap in @[@"nextTracksCap",@"prevTracksCap"]) {
-            NSString *has = [cap isEqual:@"nextTracksCap"] ? @"hasNextTracksCap" : @"hasPrevTracksCap";
-            if ([request respondsToSelector:NSSelectorFromString(has)] && ![[request valueForKey:has] boolValue]) continue;
-            id old = [request valueForKey:cap];
-            if (!old || [[old valueForKey:@"value"] longLongValue] >= kFutureCap) continue;
-            id value = [NSClassFromString(@"ESPOptionalInt64") new];
-            [value setValue:@(kFutureCap) forKey:@"value"]; [request setValue:value forKey:cap];
+    @try {
+        Class reqCls = NSClassFromString(@"ESPGetStateRequest");
+        Class optCls = NSClassFromString(@"ESPOptionalInt64");
+        if (!reqCls || !optCls || ![request isKindOfClass:reqCls]) return %orig;
+        NSString *context = [request respondsToSelector:@selector(contextURI)] ? SGURIString([request valueForKey:@"contextURI"]) : nil;
+        if (!context.length || [context isEqual:SGDJContextURI]) {
+            for (NSString *cap in @[@"nextTracksCap", @"prevTracksCap"]) {
+                NSString *has = [cap isEqualToString:@"nextTracksCap"] ? @"hasNextTracksCap" : @"hasPrevTracksCap";
+                NSString *setCap = [cap isEqualToString:@"nextTracksCap"] ? @"setNextTracksCap:" : @"setPrevTracksCap:";
+                if (![request respondsToSelector:NSSelectorFromString(cap)] || ![request respondsToSelector:NSSelectorFromString(setCap)]) continue;
+                if ([request respondsToSelector:NSSelectorFromString(has)] && ![[request valueForKey:has] boolValue]) continue;
+                id old = [request valueForKey:cap];
+                if (!old || ![old respondsToSelector:@selector(value)] || [[old valueForKey:@"value"] longLongValue] >= kFutureCap) continue;
+                if (![optCls instancesRespondToSelector:@selector(setValue:)]) continue;
+                id value = [optCls new];
+                [value setValue:@(kFutureCap) forKey:@"value"];
+                [request setValue:value forKey:cap];
+            }
         }
+    } @catch (NSException *exception) {
+        SGLog(@"djqueue: getState guard fallback (%@)", exception.reason);
     }
     return %orig;
 }

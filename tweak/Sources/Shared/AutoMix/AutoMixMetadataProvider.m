@@ -550,12 +550,36 @@ NSString *SGAutoMixTrackFeatureLine(id track) {
     return [parts componentsJoinedByString:@" · "];
 }
 
-static double tempoRatioDelta(double bpmA, double bpmB) {
-    if (!isfinite(bpmA) || !isfinite(bpmB) || bpmA <= 0 || bpmB <= 0) return NAN;
-    double best = fabs(bpmA - bpmB) / bpmA;
-    double dbl = fabs(bpmA - 2.0 * bpmB) / bpmA;
-    double half = fabs(bpmA - 0.5 * bpmB) / bpmA;
-    return MIN(best, MIN(dbl, half));
+double SGAutoMixEffectiveTempoDelta(double bpmA, double bpmB,
+                                    double *outFoldMultiplier,
+                                    double *outStretchDelta) {
+    if (!isfinite(bpmA) || !isfinite(bpmB) || bpmA <= 0 || bpmB <= 0) {
+        if (outFoldMultiplier) *outFoldMultiplier = 1.0;
+        if (outStretchDelta) *outStretchDelta = NAN;
+        return NAN;
+    }
+    static const double kFactors[3] = { 0.5, 1.0, 2.0 };
+    double bestFactor = 1.0;
+    double bestDelta = INFINITY;
+    BOOL foundInRange = NO;
+
+    for (int i = 0; i < 3; i++) {
+        double foldedB = bpmB * kFactors[i];
+        if (foldedB < 55.0 || foldedB > 190.0) continue;
+        double denom = fmax(bpmA, foldedB);
+        double delta = denom > 0 ? fabs(bpmA - foldedB) / denom : INFINITY;
+        if (!foundInRange || delta < bestDelta) {
+            foundInRange = YES;
+            bestDelta = delta;
+            bestFactor = kFactors[i];
+        }
+    }
+    double foldedB = bpmB * bestFactor;
+    double denom = fmax(bpmA, foldedB);
+    double delta = denom > 0 ? fabs(bpmA - foldedB) / denom : NAN;
+    if (outFoldMultiplier) *outFoldMultiplier = bestFactor;
+    if (outStretchDelta) *outStretchDelta = (foldedB > 0) ? fabs((bpmA / foldedB) - 1.0) : NAN;
+    return delta;
 }
 
 static NSInteger camelotDistance(NSString *codeA, NSString *codeB, char *outLetA, char *outLetB) {
@@ -582,7 +606,7 @@ double SGAutoMixPairCompatibilityScore(SGAutoMixTrackFeatures *from, SGAutoMixTr
     BOOL hasSignal = NO;
     double score = 0.0;
 
-    double delta = tempoRatioDelta(from.fadeOutTempoBPM, to.fadeInTempoBPM);
+    double delta = SGAutoMixEffectiveTempoDelta(from.fadeOutTempoBPM, to.fadeInTempoBPM, NULL, NULL);
     if (isfinite(delta)) {
         hasSignal = YES;
         if (delta <= 0.03) score += 0.50;
@@ -631,7 +655,7 @@ NSInteger SGAutoMixAdaptiveBlendSeconds(id currentTrack, id nextTrack, NSInteger
         return cap;
     }
 
-    double delta = tempoRatioDelta(a.fadeOutTempoBPM, b.fadeInTempoBPM);
+    double delta = SGAutoMixEffectiveTempoDelta(a.fadeOutTempoBPM, b.fadeInTempoBPM, NULL, NULL);
     char letA = 0, letB = 0;
     NSInteger cDist = camelotDistance(a.camelotCode, b.camelotCode, &letA, &letB);
     BOOL harmonic = (cDist == 0) || (cDist == 1 && letA == letB);
@@ -671,10 +695,17 @@ NSString *SGAutoMixPairDiagnostics(id currentTrack, id nextTrack) {
     if (hasSignal) {
         [lines addObject:[NSString stringWithFormat:@"Pair score: %.0f%%", score * 100.0]];
     }
-    double delta = tempoRatioDelta(a.fadeOutTempoBPM, b.fadeInTempoBPM);
+    double fold = 1.0;
+    double delta = SGAutoMixEffectiveTempoDelta(a.fadeOutTempoBPM, b.fadeInTempoBPM, &fold, NULL);
     if (isfinite(delta)) {
-        [lines addObject:[NSString stringWithFormat:@"Tempo delta: %.1f%% (%.0f → %.0f BPM)",
-                          delta * 100.0, a.fadeOutTempoBPM, b.fadeInTempoBPM]];
+        if (fabs(fold - 1.0) > 0.01) {
+            NSString *foldTag = (fold > 1.0) ? @"2× fold" : @"0.5× fold";
+            [lines addObject:[NSString stringWithFormat:@"Tempo delta: %.1f%% (%@: %.0f → %.0f BPM)",
+                              delta * 100.0, foldTag, a.fadeOutTempoBPM, b.fadeInTempoBPM]];
+        } else {
+            [lines addObject:[NSString stringWithFormat:@"Tempo delta: %.1f%% (%.0f → %.0f BPM)",
+                              delta * 100.0, a.fadeOutTempoBPM, b.fadeInTempoBPM]];
+        }
     }
     char letA = 0, letB = 0;
     NSInteger cDist = camelotDistance(a.camelotCode, b.camelotCode, &letA, &letB);

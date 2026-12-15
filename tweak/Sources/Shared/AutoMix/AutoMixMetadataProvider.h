@@ -23,6 +23,9 @@
 @end
 
 SGAutoMixTrackFeatures *SGAutoMixFeaturesForTrack(id track);
+double SGAutoMixEffectiveTempoDelta(double bpmA, double bpmB,
+                                    double * _Nullable outFoldMultiplier,
+                                    double * _Nullable outStretchDelta);
 double SGAutoMixPairCompatibilityScore(SGAutoMixTrackFeatures *from, SGAutoMixTrackFeatures *to, BOOL *outHasSignal);
 
 void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks,
