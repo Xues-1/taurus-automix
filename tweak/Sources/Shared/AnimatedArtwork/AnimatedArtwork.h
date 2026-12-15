@@ -7,6 +7,7 @@
 // What the lock screen fills the screen with, stored as the index of SGLockArtwork. It took over from the
 // Moving artwork switch, whose key is moved onto it once: on is Moving artwork, off is Off.
 #define SGKeyLockScreenArtwork @"spotifyglass.lockscreen.artwork"
+#define SGKeyFullScreenArtwork @"spotifyglass.lockscreen.artwork"
 #define SGKeyLockScreenMotion @"spotifyglass.lockscreen.motion"
 #define SGKeyLegacyLockScreenArtwork @"spotifyglass.lockscreen.animatedartwork"
 #define SGKeyLockScreenCanvasLyrics @"spotifyglass.lockscreen.canvasLyrics"
@@ -57,6 +58,9 @@ void SGLockMotionNoteDemand(void);
 MPMediaItemArtwork *SGLockMotionStillForInfo(NSDictionary *info) API_AVAILABLE(ios(26.0));
 static inline BOOL SGLockArtworkShowsLyrics(SGLockArtwork artwork) {
     return artwork == SGLockArtworkLyrics || artwork == SGLockArtworkMotionLyrics;
+}
+static inline BOOL SGLockArtworkHasMotion(SGLockArtwork artwork) {
+    return artwork == SGLockArtworkMotion || artwork == SGLockArtworkEverySong;
 }
 // How the lyrics are drawn, stored as the index of SGLyricsClipStyle (Still unless changed).
 #define SGKeyLockScreenLyricsStyle @"spotifyglass.lockscreen.lyricsStyle"
