@@ -50,7 +50,7 @@ static BOOL accentPlay(void) {
 }
 
 // The text kSide in from the edges; Play at least kPlayWidth wide, the Music app's; the gaps between.
-static const CGFloat kSide = 20, kPlayWidth = 148, kRowSpacing = 16, kRowAbove = 16, kAboutAbove = 14;
+static const CGFloat kSide = 20, kPlayWidth = 148, kRowSpacing = 16, kRowAbove = 16, kAboutAbove = 14, kCardAbove = 14;
 // Round Play: the row as tall as the circle, and the round buttons either side this far off it.
 static const CGFloat kRoundRow = 64, kRoundSpacing = 20;
 // The pinned top bar under the top safe area, how far past its line the content goes before it is clipped, and how
@@ -231,7 +231,7 @@ NSArray<UIImageView *> *SGRCreatorFaces(UIView *root) {
 
 @implementation SGRHeaderInfo {
     UILabel *_title, *_creator, *_length, *_about;
-    UIView *_logo, *_titleTarget;
+    UIView *_logo, *_titleTarget, *_card;
     UIImageView *_logoPixels;
     NSMutableDictionary<NSNumber *, NSNumber *> *_inkAtWidth;
     BOOL _showingLogo;
@@ -960,8 +960,29 @@ NSArray<UIImageView *> *SGRCreatorFaces(UIView *root) {
     return height;
 }
 
+- (CGFloat)sgr_cardHeightForTextWidth:(CGFloat)text {
+    if (!_card) return 0;
+    return kCardAbove + ceil([_card sizeThatFits:CGSizeMake(text, CGFLOAT_MAX)].height);
+}
+
 - (CGFloat)sgr_heightFromRow:(CGFloat)text {
-    return [self sgr_rowHeight] + (_about.hidden ? 0 : kAboutAbove + ceil([self sgr_sizeOf:_about width:text].height));
+    return [self sgr_rowHeight]
+        + (_about.hidden ? 0 : kAboutAbove + ceil([self sgr_sizeOf:_about width:text].height))
+        + [self sgr_cardHeightForTextWidth:text];
+}
+
+- (void)showCard:(UIView *)card {
+    if (_card == card) return;
+    [_card removeFromSuperview];
+    _card = card;
+    if (card) {
+        [self addSubview:card];
+        if (self.window) {
+            card.alpha = 0;
+            SGRAnimate(SGRMotionFade, ^{ card.alpha = 1; }, nil);
+        }
+    }
+    [self setNeedsLayout];
 }
 
 - (CGFloat)sgr_contentHeightForTextWidth:(CGFloat)text {
@@ -1143,7 +1164,14 @@ static CGFloat stackedTextWidth(CGFloat width) { return MAX(0, width - 2 * kSide
     if (!_about.hidden) {
         y += kAboutAbove;
         _about.textAlignment = _beside ? leading : NSTextAlignmentNatural;
-        _about.frame = CGRectMake(inset, y, text, ceil([self sgr_sizeOf:_about width:text].height));
+        CGFloat aboutHeight = ceil([self sgr_sizeOf:_about width:text].height);
+        _about.frame = CGRectMake(inset, y, text, aboutHeight);
+        y += aboutHeight;
+    }
+    if (_card) {
+        CGFloat cardHeight = ceil([_card sizeThatFits:CGSizeMake(text, CGFLOAT_MAX)].height);
+        y += kCardAbove;
+        _card.frame = CGRectMake(inset, y, text, cardHeight);
     }
     if (_clipsUnderBar) [self clipUnderTopBar];
 }

@@ -115,6 +115,7 @@ typedef struct { CGFloat titleTop, playTop; } SGRHeaderPlacement;
 // it last handed over, and whether it has found Spotify's buttons' row. The info itself never reads them.
 @property (nonatomic, strong) UIColor *handedPlayColor;
 @property (nonatomic) BOOL rowFound;
+- (void)showCard:(UIView *)card;
 @end
 
 // The image view of the leading face on Spotify's creator line `root` -- the playlist header's collaborators
