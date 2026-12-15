@@ -14,11 +14,12 @@
 //
 // Threading: main thread only.
 #import <UIKit/UIKit.h>
+#import "SGRBackdropInk.h"
 
 static const CFTimeInterval SGRFlowRecolorDuration = 1.2;
 
 NS_ASSUME_NONNULL_BEGIN
-@interface SGRFlowLayer : CALayer
+@interface SGRFlowLayer : CALayer <SGRInkSurface>
 // Five colors, as -[SGRPalette flowColors] gives them: top left, top right, bottom left, bottom right,
 // the whole artwork's. Animated, they blend into the new ones where the discs are.
 - (void)setColors:(NSArray<UIColor *> *)colors animated:(BOOL)animated;

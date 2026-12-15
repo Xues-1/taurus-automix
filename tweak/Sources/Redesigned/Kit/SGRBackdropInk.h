@@ -21,6 +21,18 @@
 // Threading: main thread only.
 #import <UIKit/UIKit.h>
 
+enum { kInkColumns = 16, kInkRows = 48 };
+
+@protocol SGRInkSurface <NSObject>
+// On YES, completes on main with top-down sRGB RGBA8 (valid during the call), or NULL on failure.
+- (BOOL)sgr_readInkInRect:(CGRect)rect completion:(void (^)(const uint8_t *pixels))completion;
+@end
+
+@protocol SGRInkSource <NSObject>
+// Nil unless the surface alone paints the field.
+@property (nonatomic, readonly) CALayer<SGRInkSurface> *sgr_inkSurface;
+@end
+
 // Posted on the main thread when a reading changed enough to matter.
 extern NSNotificationName const SGRBackdropInkDidChangeNotification;
 
@@ -55,5 +67,5 @@ UIColor *SGRInkPlainColor(UIView *view, CGFloat floorAlpha, CGFloat add);
 // The backdrop starts a change of `duration` seconds (a new cover crossfading in): the readings follow it at the
 // faster transition cadence, including its end. Zero requests a single coalesced reading.
 void SGRBackdropInkFollow(CFTimeInterval duration);
-// Calls `changed` after each change of reading for as long as `view` lives; a second call replaces the block.
+// While hidden, faded or detached, changes coalesce into one callback on reveal. A second call replaces the block.
 void SGRBackdropInkObserve(UIView *view, void (^changed)(void));

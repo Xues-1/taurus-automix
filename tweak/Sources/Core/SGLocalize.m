@@ -1,8 +1,9 @@
 #import "SGLocalize.h"
+#import <os/lock.h>
 
 static NSString *const kBundleName = @"Retrine.bundle";
 
-static NSBundle *resourceBundle(void) {
+NSBundle *SGResourceBundle(void) {
     NSMutableArray<NSString *> *paths = [NSMutableArray array];
     NSString *inApp = [NSBundle.mainBundle pathForResource:kBundleName ofType:nil];
     if (inApp) [paths addObject:inApp];
@@ -92,6 +93,8 @@ static NSDictionary<NSNumber *, NSString *> *specifiers(NSString *format) {
 
 static NSString *sg_language = @"en";
 static NSDictionary<NSString *, NSString *> *sg_table;
+static os_unfair_lock sg_validationLock = OS_UNFAIR_LOCK_INIT;
+static NSMutableDictionary<NSString *, NSMutableDictionary<NSString *, NSNumber *> *> *sg_validated;
 
 static void load(void) {
     static dispatch_once_t once;
@@ -99,13 +102,14 @@ static void load(void) {
         NSInteger choice = [NSUserDefaults.standardUserDefaults integerForKey:SGKeyLanguage];
         NSString *wanted = choice == 1 ? @"en" : choice == 2 ? @"ko" : appLanguage();
         if ([wanted isEqualToString:@"en"]) return;
-        NSBundle *bundle = resourceBundle();
+        NSBundle *bundle = SGResourceBundle();
         if (!bundle) return;
         NSString *language = matchLanguage(wanted, bundle.localizations);
         if ([language isEqualToString:@"en"]) return;
         NSString *path = [bundle pathForResource:@"Localizable" ofType:@"strings" inDirectory:nil forLocalization:language];
         NSDictionary *table = path ? [NSDictionary dictionaryWithContentsOfFile:path] : nil;
         if (![table isKindOfClass:NSDictionary.class] || !table.count) return;
+        sg_validated = [NSMutableDictionary dictionary];
         sg_table = table;
         sg_language = language;
     });
@@ -116,9 +120,27 @@ NSString *SGL(NSString *key, NSString *english) {
     if (!sg_table || !key) return english;
     id text = sg_table[key];
     if (![text isKindOfClass:NSString.class] || ![text length]) return english;
-    if ([english rangeOfString:@"%"].location != NSNotFound || [text rangeOfString:@"%"].location != NSNotFound) {
-        NSDictionary *wanted = specifiers(english), *read = specifiers(text);
-        if (!wanted || !read || ![wanted isEqualToDictionary:read]) return english;
+    if (!english || [english rangeOfString:@"%"].location != NSNotFound || [text rangeOfString:@"%"].location != NSNotFound) {
+        NSString *englishKey = english ?: @"";
+        os_unfair_lock_lock(&sg_validationLock);
+        NSNumber *cached = sg_validated[key][englishKey];
+        os_unfair_lock_unlock(&sg_validationLock);
+        BOOL valid;
+        if (cached) {
+            valid = cached.boolValue;
+        } else {
+            NSDictionary *wanted = specifiers(english), *read = specifiers(text);
+            valid = wanted && read && [wanted isEqualToDictionary:read];
+            os_unfair_lock_lock(&sg_validationLock);
+            NSMutableDictionary<NSString *, NSNumber *> *byEnglish = sg_validated[key];
+            if (!byEnglish) {
+                byEnglish = [NSMutableDictionary dictionaryWithCapacity:1];
+                sg_validated[key] = byEnglish;
+            }
+            byEnglish[englishKey] = @(valid);
+            os_unfair_lock_unlock(&sg_validationLock);
+        }
+        if (!valid) return english;
     }
     return text;
 }

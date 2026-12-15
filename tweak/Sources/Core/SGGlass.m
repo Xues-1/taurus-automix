@@ -131,27 +131,58 @@ void SGHideGlassFrom(UIView *host, NSUInteger count) {
     for (NSUInteger i = count; i < panes.count; i++) panes[i].hidden = YES;
 }
 
+@interface SGGlassShape : NSObject {
+@public
+    BOOL capsule;
+    CGFloat radius;
+}
+@end
+@implementation SGGlassShape
+@end
+
+static char kNativeShape;
+
 void SGShapeGlass(UIView *glass, CGFloat radius, BOOL capsule) {
+    if (!glass) return;
     if ([glass isKindOfClass:SGLegacyGlassView.class]) {
         SGLegacyGlassView *legacy = (SGLegacyGlassView *)glass;
         legacy.capsule = capsule;
         legacy.cornerRadius = radius;
         return;
     }
-    Class config = NSClassFromString(@"UICornerConfiguration");
-    Class cornerRadius = NSClassFromString(@"UICornerRadius");
+    static Class configClass, cornerRadiusClass;
+    static BOOL canCapsule, canUniform;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        configClass = NSClassFromString(@"UICornerConfiguration");
+        cornerRadiusClass = NSClassFromString(@"UICornerRadius");
+        canCapsule = [configClass respondsToSelector:@selector(capsuleConfiguration)];
+        canUniform = [configClass respondsToSelector:@selector(configurationWithUniformRadius:)]
+            && [cornerRadiusClass respondsToSelector:@selector(fixedRadius:)];
+    });
+    BOOL wantCapsule = capsule && canCapsule;
+    SGGlassShape *cached = objc_getAssociatedObject(glass, &kNativeShape);
+    if (cached && cached->capsule == wantCapsule && (wantCapsule || cached->radius == radius)) return;
+
     id shape = nil;
-    if (config && [glass respondsToSelector:@selector(setCornerConfiguration:)]) {
-        if (capsule && [config respondsToSelector:@selector(capsuleConfiguration)]) {
-            shape = [config capsuleConfiguration];
-        } else if ([config respondsToSelector:@selector(configurationWithUniformRadius:)] && [cornerRadius respondsToSelector:@selector(fixedRadius:)]) {
-            shape = [config configurationWithUniformRadius:[cornerRadius fixedRadius:radius]];
+    if (configClass && [glass respondsToSelector:@selector(setCornerConfiguration:)]) {
+        if (wantCapsule) {
+            shape = [configClass capsuleConfiguration];
+        } else if (canUniform) {
+            shape = [configClass configurationWithUniformRadius:[cornerRadiusClass fixedRadius:radius]];
         }
     }
     if (shape) {
         [glass setCornerConfiguration:shape];
         glass.clipsToBounds = NO;
+        if (!cached) {
+            cached = [SGGlassShape new];
+            objc_setAssociatedObject(glass, &kNativeShape, cached, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        cached->capsule = wantCapsule;
+        cached->radius = radius;
     } else {
+        if (cached) objc_setAssociatedObject(glass, &kNativeShape, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         glass.layer.cornerRadius = capsule ? glass.bounds.size.height / 2 : radius;
         glass.layer.cornerCurve = kCACornerCurveContinuous;
         glass.clipsToBounds = YES;

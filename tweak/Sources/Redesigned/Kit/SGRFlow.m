@@ -24,6 +24,7 @@ static const SGRDisc kDisc[kDiscs] = {
 static const CGFloat kBreathSmall = 0.85, kBreathLarge = 1.18;
 // The color under the discs is the artwork's main color at this share of its light.
 static const CGFloat kBaseShade = 0.55;
+static const CGFloat kDiscStop = 0.45;
 // The shade over everything: clear down to this share of the height, then this much black at the bottom.
 static const CGFloat kShadeFrom = 0.45, kShadeBottom = 0.35;
 // How often the discs are moved, and the pixels to a point the field is drawn at before it is stretched to the screen.
@@ -52,7 +53,7 @@ static UIColor *shaded(UIColor *color, CGFloat share) {
 }
 
 static NSArray *discColors(UIColor *color) {
-    return @[(id)color.CGColor, (id)[color colorWithAlphaComponent:0.55].CGColor, (id)[color colorWithAlphaComponent:0].CGColor];
+    return @[(id)color.CGColor, (id)[color colorWithAlphaComponent:1 - kDiscStop].CGColor, (id)[color colorWithAlphaComponent:0].CGColor];
 }
 
 @implementation SGRFlowLayer {
@@ -81,7 +82,7 @@ static NSArray *discColors(UIColor *color) {
         disc.type = kCAGradientLayerRadial;
         disc.startPoint = CGPointMake(0.5, 0.5);
         disc.endPoint = CGPointMake(1, 1);
-        disc.locations = @[@0, @0.45, @1];
+        disc.locations = @[@0, @(kDiscStop), @1];
         disc.colors = discColors(UIColor.clearColor);
         // The whole artwork's color lies under the four quarters', so it fills between them rather than over them.
         if (i == kDiscs - 1) [self insertSublayer:disc above:_base];
@@ -98,6 +99,49 @@ static NSArray *discColors(UIColor *color) {
 
 - (UIColor *)baseColor {
     return _baseColor;
+}
+
+static BOOL readRGB(CGColorRef color, CGFloat rgb[3]) {
+    CGFloat alpha;
+    return color && [[UIColor colorWithCGColor:color] getRed:rgb green:rgb + 1 blue:rgb + 2 alpha:&alpha] && alpha == 1;
+}
+
+- (BOOL)sgr_readInkInRect:(CGRect)rect completion:(void (^)(const uint8_t *))completion {
+    CGRect bounds = self.bounds;
+    if (CGRectIsEmpty(rect) || !CGRectContainsRect(bounds, rect)) return NO;
+    CALayer *base = [_base animationForKey:@"backgroundColor"] ? _base.presentationLayer : _base;
+    CGFloat background[3];
+    if (!readRGB(base.backgroundColor, background)) return NO;
+    struct { CGPoint center; CGFloat radius, rgb[3]; } discs[kDiscs];
+    for (int i = 0; i < kDiscs; i++) {
+        CAGradientLayer *disc = _discs[(i + kDiscs - 1) % kDiscs]; // Whole artwork first, under the quarters.
+        if ([disc animationForKey:@"colors"]) disc = disc.presentationLayer;
+        if (!readRGB((__bridge CGColorRef)disc.colors.firstObject, discs[i].rgb)) return NO;
+        discs[i].center = disc.position;
+        discs[i].radius = CGRectGetWidth(disc.frame) / 2;
+        if (discs[i].radius <= 0) return NO;
+    }
+    uint8_t pixels[kInkRows * kInkColumns * 4], *pixel = pixels;
+    for (int row = 0; row < kInkRows; row++) {
+        CGFloat y = rect.origin.y + (row + 0.5) * rect.size.height / kInkRows;
+        CGFloat height = (y - bounds.origin.y) / bounds.size.height;
+        CGFloat light = 1 - kShadeBottom * MAX(0, height - kShadeFrom) / (1 - kShadeFrom);
+        for (int col = 0; col < kInkColumns; col++) {
+            CGFloat x = rect.origin.x + (col + 0.5) * rect.size.width / kInkColumns;
+            CGFloat rgb[3] = {background[0], background[1], background[2]};
+            for (int i = 0; i < kDiscs; i++) {
+                CGFloat dx = x - discs[i].center.x, dy = y - discs[i].center.y;
+                // The middle stop lies on the same linear alpha ramp.
+                CGFloat alpha = 1 - sqrt(dx * dx + dy * dy) / discs[i].radius;
+                if (alpha <= 0) continue;
+                for (int c = 0; c < 3; c++) rgb[c] += (discs[i].rgb[c] - rgb[c]) * alpha;
+            }
+            for (int c = 0; c < 3; c++) *pixel++ = lround(255 * MIN(1, MAX(0, light * rgb[c])));
+            *pixel++ = 255;
+        }
+    }
+    completion(pixels);
+    return YES;
 }
 
 - (BOOL)moving {

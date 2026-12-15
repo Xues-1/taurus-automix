@@ -25,6 +25,12 @@ typedef struct {
     BOOL inspected;
     NSUInteger expected, installed, deferred;
 } SGImportSlots;
+typedef struct {
+    const char *symbol;
+    void *replacement;
+    void **original;
+    SGImportSlots slots;
+} SGImportRebind;
 // Opt-in image-scoped accounting. Already guarded slots (including a registered
 // call-through chain) count as installed. Capture the previous implementation
 // through original when composing hooks; distinct predecessors cannot share one
@@ -33,6 +39,8 @@ typedef struct {
 // SGRebindImport's any-new-slot behavior.
 SGImportSlots SGRebindImageImport(const struct mach_header_64 *header, intptr_t slide,
                                  const char *symbol, void *replacement, void **original);
+void SGRebindImageImports(const struct mach_header_64 *header, intptr_t slide,
+                          SGImportRebind *rebinds, size_t count);
 
 // Installation only, before Spotify runs. An app-bundled hooker is not a jailbreak.
 BOOL SGJailbroken(void);

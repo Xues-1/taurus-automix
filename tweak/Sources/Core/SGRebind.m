@@ -9,11 +9,13 @@
 #import <mach-o/nlist.h>
 #import <stdatomic.h>
 #import <os/lock.h>
+#import <stdlib.h>
 #import <string.h>
 #import "SGRebind.h"
 #import "SGLog.h"
 
 static os_unfair_lock importLock = OS_UNFAIR_LOCK_INIT;
+static os_unfair_lock spotifyImageLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableDictionary<NSValue *, NSValue *> *importSuccessors;
 
 static BOOL importChainContains(void *head, void *replacement) {
@@ -35,28 +37,121 @@ static BOOL imageSlide(const struct mach_header_64 *header, intptr_t *slide) {
     return NO;
 }
 
+static const char *imageBaseName(const char *path) {
+    const char *slash = path ? strrchr(path, '/') : NULL;
+    return slash ? slash + 1 : NULL;
+}
+
 // Spotify's binary: the image named Spotify (a dylib under LiveContainer), else the one named as the
 // bundle's executable (a normal install whose executable was renamed).
-// Logs the first lookup, so a missing image is not read as a missing import.
+// Cache only a definitive preferred "Spotify" match so a miss or early host-executable fallback
+// never freezes before Spotify loads.
 static const struct mach_header_64 *spotifyImage(intptr_t *slide) {
-    static BOOL logged;
+    static const struct mach_header_64 *cachedHeader;
+    static intptr_t cachedSlide;
+    static const struct mach_header_64 *loggedHeader;
+    static BOOL loggedMiss;
+
+    os_unfair_lock_lock(&spotifyImageLock);
+    if (cachedHeader) {
+        *slide = cachedSlide;
+        const struct mach_header_64 *header = cachedHeader;
+        os_unfair_lock_unlock(&spotifyImageLock);
+        return header;
+    }
+    os_unfair_lock_unlock(&spotifyImageLock);
+
     NSString *executable = NSBundle.mainBundle.infoDictionary[@"CFBundleExecutable"];
-    const char *names[] = {"Spotify", executable.UTF8String};
-    for (int n = 0; n < 2; n++) {
-        if (!names[n]) continue;
-        for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+    const char *fallbackName = executable.UTF8String;
+    if (fallbackName && strcmp(fallbackName, "Spotify") == 0) fallbackName = NULL;
+
+    os_unfair_lock_lock(&spotifyImageLock);
+    if (cachedHeader) {
+        *slide = cachedSlide;
+        const struct mach_header_64 *header = cachedHeader;
+        os_unfair_lock_unlock(&spotifyImageLock);
+        return header;
+    }
+    const struct mach_header_64 *fallbackHeader = NULL;
+    intptr_t fallbackSlide = 0;
+    const char *fallbackPath = NULL;
+    BOOL shifted = NO;
+    for (int attempt = 0; attempt < 4; attempt++) {
+        fallbackHeader = NULL;
+        fallbackSlide = 0;
+        fallbackPath = NULL;
+        shifted = NO;
+        uint32_t count = _dyld_image_count();
+        for (uint32_t i = 0; i < count; i++) {
             const struct mach_header *header = _dyld_get_image_header(i);
             const char *name = _dyld_get_image_name(i);
-            const char *slash = name ? strrchr(name, '/') : NULL;
-            if (!header || header->magic != MH_MAGIC_64 || !slash || strcmp(slash + 1, names[n]) != 0) continue;
-            if (!imageSlide((const struct mach_header_64 *)header, slide)) continue;
-            if (!logged) SGLog(@"rebind: Spotify's binary is %s", name);
-            logged = YES;
-            return (const struct mach_header_64 *)header;
+            const char *base = imageBaseName(name);
+            if (!header || !base) continue;
+            BOOL isSpotify = strcmp(base, "Spotify") == 0;
+            BOOL isFallback = !isSpotify && fallbackName && !fallbackHeader && strcmp(base, fallbackName) == 0;
+            if (!isSpotify && !isFallback) continue;
+
+            // Verify (name, header, slide) stayed at index i across dyld calls so an image unload
+            // cannot pair another image's header with Spotify's name.
+            intptr_t dyldSlide = _dyld_get_image_vmaddr_slide(i);
+            const char *nameAfter = _dyld_get_image_name(i);
+            const struct mach_header *headerAfter = _dyld_get_image_header(i);
+            intptr_t slideAfter = _dyld_get_image_vmaddr_slide(i);
+            if (!nameAfter || header != headerAfter || dyldSlide != slideAfter || strcmp(name, nameAfter) != 0) {
+                shifted = YES;
+                break;
+            }
+            if (header->magic != MH_MAGIC_64) continue;
+            intptr_t foundSlide = 0;
+            if (!imageSlide((const struct mach_header_64 *)header, &foundSlide)) continue;
+            if (foundSlide != dyldSlide) {
+                shifted = YES;
+                break;
+            }
+            Dl_info info = {0};
+            if (dladdr(header, &info) != 0 && info.dli_fbase == (const void *)header && info.dli_fname) {
+                const char *dlBase = imageBaseName(info.dli_fname);
+                const char *expected = isSpotify ? "Spotify" : fallbackName;
+                if (!dlBase || strcmp(dlBase, expected) != 0) {
+                    shifted = YES;
+                    break;
+                }
+            }
+            const char *finalName = _dyld_get_image_name(i);
+            if (_dyld_get_image_header(i) != header ||
+                _dyld_get_image_vmaddr_slide(i) != dyldSlide ||
+                !finalName || strcmp(name, finalName) != 0) {
+                shifted = YES;
+                break;
+            }
+            if (isSpotify) {
+                cachedHeader = (const struct mach_header_64 *)header;
+                cachedSlide = foundSlide;
+                *slide = foundSlide;
+                const char *logPath = loggedHeader != cachedHeader ? name : NULL;
+                loggedHeader = cachedHeader;
+                os_unfair_lock_unlock(&spotifyImageLock);
+                if (logPath) SGLog(@"rebind: Spotify's binary is %s", logPath);
+                return cachedHeader;
+            }
+            fallbackHeader = (const struct mach_header_64 *)header;
+            fallbackSlide = foundSlide;
+            fallbackPath = name;
         }
+        if (!shifted) break;
     }
-    if (!logged) SGLog(@"rebind: no image named Spotify or %@ is loaded, nothing is rebound", executable);
-    logged = YES;
+    if (!shifted && fallbackHeader) {
+        *slide = fallbackSlide;
+        const char *logPath = loggedHeader != fallbackHeader ? fallbackPath : NULL;
+        loggedHeader = fallbackHeader;
+        os_unfair_lock_unlock(&spotifyImageLock);
+        if (logPath) SGLog(@"rebind: Spotify's binary is %s", logPath);
+        return fallbackHeader;
+    }
+    BOOL logMiss = !loggedMiss && !loggedHeader;
+    loggedMiss = YES;
+    os_unfair_lock_unlock(&spotifyImageLock);
+    if (logMiss) SGLog(@"rebind: no image named Spotify or %@ is loaded, nothing is rebound", executable);
     return NULL;
 }
 
@@ -96,13 +191,30 @@ static BOOL writeSlot(void **slot, void *value, BOOL readOnly) {
     return YES;
 }
 
-static BOOL rebindImage(const struct mach_header_64 *header, intptr_t slide,
-                        const char *symbol, void *replacement, void **original, SGImportSlots *stats, void *resolved) {
-    if (!header) return NO;
-    // A resolved address alone says nothing about an arm64e slot's authentication schema.
-    // The three IPA executables that import Encore all use the plain arm64 ABI.
-    if (resolved && (header->cputype != CPU_TYPE_ARM64 ||
-                     (header->cpusubtype & ~CPU_SUBTYPE_MASK) != CPU_SUBTYPE_ARM64_ALL)) return NO;
+typedef struct {
+    const char *symbol;
+    void *replacement;
+    void **original;
+    SGImportSlots *stats;
+    void *resolved;
+} SGRebindSpec;
+
+static BOOL rebindImageBatch(const struct mach_header_64 *header, intptr_t slide,
+                             const SGRebindSpec *specs, size_t count) {
+    for (size_t j = 0; j < count; j++) {
+        if (specs[j].stats) *specs[j].stats = (SGImportSlots){0};
+    }
+    if (!header || !specs || count == 0) return NO;
+
+    BOOL plainArm64 = header->cputype == CPU_TYPE_ARM64 &&
+                      (header->cpusubtype & ~CPU_SUBTYPE_MASK) == CPU_SUBTYPE_ARM64_ALL;
+    BOOL anyEligible = NO;
+    for (size_t j = 0; j < count; j++) {
+        // A resolved address alone says nothing about an arm64e slot's authentication schema.
+        // The three IPA executables that import Encore all use the plain arm64 ABI.
+        if (!specs[j].resolved || plainArm64) { anyEligible = YES; break; }
+    }
+    if (!anyEligible) return NO;
 
     const struct segment_command_64 *linkedit = NULL;
     const struct symtab_command *symtab = NULL;
@@ -118,77 +230,135 @@ static BOOL rebindImage(const struct mach_header_64 *header, intptr_t slide,
         }
     }
     if (!linkedit || !symtab || !dysymtab) return NO;
-    if (stats) stats->inspected = YES;
+
+    uint32_t stackWanted[16];
+    BOOL stackUnbound[16];
+    uint32_t *wanted = count <= 16 ? stackWanted : malloc(count * sizeof(*wanted));
+    BOOL *unbound = count <= 16 ? stackUnbound : calloc(count, sizeof(*unbound));
+    if (!wanted || !unbound) {
+        if (wanted != stackWanted) free(wanted);
+        if (unbound != stackUnbound) free(unbound);
+        return NO;
+    }
+
+    size_t remaining = 0;
+    BOOL hasResolved = NO;
+    for (size_t j = 0; j < count; j++) {
+        wanted[j] = UINT32_MAX;
+        unbound[j] = NO;
+        if (specs[j].resolved && !plainArm64) continue;
+        if (specs[j].stats) specs[j].stats->inspected = YES;
+        if (specs[j].resolved) hasResolved = YES;
+        if (specs[j].symbol) remaining++;
+    }
 
     uintptr_t base = (uintptr_t)slide + (uintptr_t)(linkedit->vmaddr - linkedit->fileoff);
     const struct nlist_64 *symbols = (const struct nlist_64 *)(base + symtab->symoff);
     const char *strings = (const char *)(base + symtab->stroff);
     const uint32_t *indirect = (const uint32_t *)(base + dysymtab->indirectsymoff);
 
-    // The symbol's index once, among the undefined ones, rather than a name compared per slot.
-    uint32_t wanted = UINT32_MAX;
-    for (uint32_t i = dysymtab->iundefsym; i < dysymtab->iundefsym + dysymtab->nundefsym && i < symtab->nsyms; i++) {
+    // Resolve every batch symbol's undefined-table index in one pass over the symtab.
+    uint64_t undefLimit = (uint64_t)dysymtab->iundefsym + dysymtab->nundefsym;
+    uint32_t undefEnd = undefLimit > symtab->nsyms ? symtab->nsyms : (uint32_t)undefLimit;
+    for (uint32_t i = dysymtab->iundefsym; remaining > 0 && i < undefEnd; i++) {
         uint32_t offset = symbols[i].n_un.n_strx;
         if (offset >= symtab->strsize) continue;
         const char *name = strings + offset;
-        if (name[0] == '_' && strcmp(name + 1, symbol) == 0) {
-            wanted = i;
-            break;
-        }
-    }
-    if (wanted == UINT32_MAX && !resolved) return NO;
-
-    BOOL rebound = NO, unbound = NO;
-    command = (const struct load_command *)(header + 1);
-    for (uint32_t i = 0; i < header->ncmds; i++, command = (const struct load_command *)((const char *)command + command->cmdsize)) {
-        if (command->cmd != LC_SEGMENT_64) continue;
-        const struct segment_command_64 *segment = (const struct segment_command_64 *)command;
-        BOOL readOnly = strcmp(segment->segname, "__DATA_CONST") == 0 || strcmp(segment->segname, "__AUTH_CONST") == 0;
-        const struct section_64 *section = (const struct section_64 *)(segment + 1);
-        for (uint32_t s = 0; s < segment->nsects; s++, section++) {
-            uint32_t type = section->flags & SECTION_TYPE;
-            if (type != S_NON_LAZY_SYMBOL_POINTERS && type != S_LAZY_SYMBOL_POINTERS) continue;
-            if (resolved && (type != S_NON_LAZY_SYMBOL_POINTERS || strcmp(section->sectname, "__got") != 0 ||
-                             (strcmp(segment->segname, SEG_DATA) != 0 && strcmp(segment->segname, "__DATA_CONST") != 0))) continue;
-            void **slots = (void **)((uintptr_t)slide + section->addr);
-            uint64_t count = section->size / sizeof(void *);
-            for (uint64_t k = 0; k < count; k++) {
-                uint64_t entry = (uint64_t)section->reserved1 + k;
-                if (entry >= dysymtab->nindirectsyms) continue;
-                uint32_t index = indirect[entry];
-                BOOL named = wanted != UINT32_MAX && index == wanted;
-                BOOL stripped = resolved && index == (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS);
-                if ((!named && !stripped) || (resolved && slots[k] != resolved)) continue;
-                if (stats) stats->expected++;
-                if (importChainContains(slots[k], replacement)) {
-                    if (stats) stats->installed++;
-                    continue;
-                }
-                void *held = slots[k];
-                // Bit 63 marks a chained-fixup bind dyld has not applied; it would overwrite the slot later.
-                if ((uintptr_t)held >> 63) {
-                    unbound = YES;
-                    if (stats) stats->deferred++;
-                    continue;
-                }
-                if (stats && original && *original && *original != held) continue;
-                BOOL captured = original && !*original;
-                if (captured) *original = held;
-                if (!writeSlot(&slots[k], replacement, readOnly)) {
-                    if (captured) *original = NULL;
-                    continue;
-                }
-                if (original && *original) {
-                    if (!importSuccessors) importSuccessors = [NSMutableDictionary dictionary];
-                    importSuccessors[[NSValue valueWithPointer:replacement]] = [NSValue valueWithPointer:*original];
-                }
-                if (stats) stats->installed++;
-                rebound = YES;
+        if (name[0] != '_') continue;
+        for (size_t j = 0; j < count; j++) {
+            if (wanted[j] != UINT32_MAX || !specs[j].symbol) continue;
+            if (specs[j].resolved && !plainArm64) continue;
+            if (strcmp(name + 1, specs[j].symbol) == 0) {
+                wanted[j] = i;
+                remaining--;
             }
         }
     }
-    if (unbound) SGLog(@"rebind: %s is not bound yet, left as it is", symbol);
+
+    BOOL anyActive = hasResolved;
+    for (size_t j = 0; !anyActive && j < count; j++) {
+        if (wanted[j] != UINT32_MAX) anyActive = YES;
+    }
+
+    BOOL rebound = NO;
+    if (anyActive) {
+        command = (const struct load_command *)(header + 1);
+        for (uint32_t i = 0; i < header->ncmds; i++, command = (const struct load_command *)((const char *)command + command->cmdsize)) {
+            if (command->cmd != LC_SEGMENT_64) continue;
+            const struct segment_command_64 *segment = (const struct segment_command_64 *)command;
+            BOOL readOnly = strcmp(segment->segname, "__DATA_CONST") == 0 || strcmp(segment->segname, "__AUTH_CONST") == 0;
+            const struct section_64 *section = (const struct section_64 *)(segment + 1);
+            for (uint32_t s = 0; s < segment->nsects; s++, section++) {
+                uint32_t type = section->flags & SECTION_TYPE;
+                if (type != S_NON_LAZY_SYMBOL_POINTERS && type != S_LAZY_SYMBOL_POINTERS) continue;
+                BOOL resolvedSection = hasResolved && type == S_NON_LAZY_SYMBOL_POINTERS &&
+                                       strcmp(section->sectname, "__got") == 0 &&
+                                       (strcmp(segment->segname, SEG_DATA) == 0 ||
+                                        strcmp(segment->segname, "__DATA_CONST") == 0);
+                void **slots = (void **)((uintptr_t)slide + section->addr);
+                uint64_t slotCount = section->size / sizeof(void *);
+                for (uint64_t k = 0; k < slotCount; k++) {
+                    uint64_t entry = (uint64_t)section->reserved1 + k;
+                    if (entry >= dysymtab->nindirectsyms) continue;
+                    uint32_t index = indirect[entry];
+                    for (size_t j = 0; j < count; j++) {
+                        void *resolved = specs[j].resolved;
+                        if (resolved && (!plainArm64 || !resolvedSection)) continue;
+                        BOOL named = wanted[j] != UINT32_MAX && index == wanted[j];
+                        BOOL stripped = resolved && index == (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS);
+                        if ((!named && !stripped) || (resolved && slots[k] != resolved)) continue;
+                        SGImportSlots *stats = specs[j].stats;
+                        void **original = specs[j].original;
+                        void *replacement = specs[j].replacement;
+                        if (stats) stats->expected++;
+                        if (importChainContains(slots[k], replacement)) {
+                            if (stats) stats->installed++;
+                            continue;
+                        }
+                        void *held = slots[k];
+                        // Bit 63 marks a chained-fixup bind dyld has not applied; it would overwrite the slot later.
+                        if ((uintptr_t)held >> 63) {
+                            unbound[j] = YES;
+                            if (stats) stats->deferred++;
+                            continue;
+                        }
+                        if (stats && original && *original && *original != held) continue;
+                        BOOL captured = original && !*original;
+                        if (captured) *original = held;
+                        if (!writeSlot(&slots[k], replacement, readOnly)) {
+                            if (captured) *original = NULL;
+                            continue;
+                        }
+                        if (original && *original) {
+                            if (!importSuccessors) importSuccessors = [NSMutableDictionary dictionary];
+                            importSuccessors[[NSValue valueWithPointer:replacement]] = [NSValue valueWithPointer:*original];
+                        }
+                        if (stats) stats->installed++;
+                        rebound = YES;
+                    }
+                }
+            }
+        }
+        for (size_t j = 0; j < count; j++) {
+            if (unbound[j]) SGLog(@"rebind: %s is not bound yet, left as it is", specs[j].symbol);
+        }
+    }
+
+    if (wanted != stackWanted) free(wanted);
+    if (unbound != stackUnbound) free(unbound);
     return rebound;
+}
+
+static BOOL rebindImage(const struct mach_header_64 *header, intptr_t slide,
+                        const char *symbol, void *replacement, void **original, SGImportSlots *stats, void *resolved) {
+    SGRebindSpec spec = {
+        .symbol = symbol,
+        .replacement = replacement,
+        .original = original,
+        .stats = stats,
+        .resolved = resolved,
+    };
+    return rebindImageBatch(header, slide, &spec, 1);
 }
 
 BOOL SGRebindImport(const char *symbol, void *replacement, void **original) {
@@ -224,6 +394,30 @@ SGImportSlots SGRebindImageImport(const struct mach_header_64 *header, intptr_t 
     rebindImage(header, slide, symbol, replacement, original, &slots, NULL);
     os_unfair_lock_unlock(&importLock);
     return slots;
+}
+
+void SGRebindImageImports(const struct mach_header_64 *header, intptr_t slide,
+                          SGImportRebind *rebinds, size_t count) {
+    if (!rebinds || count == 0) return;
+    SGRebindSpec stackSpecs[16];
+    SGRebindSpec *specs = count <= 16 ? stackSpecs : malloc(count * sizeof(*specs));
+    if (!specs) {
+        for (size_t j = 0; j < count; j++) rebinds[j].slots = (SGImportSlots){0};
+        return;
+    }
+    for (size_t j = 0; j < count; j++) {
+        specs[j] = (SGRebindSpec){
+            .symbol = rebinds[j].symbol,
+            .replacement = rebinds[j].replacement,
+            .original = rebinds[j].original,
+            .stats = &rebinds[j].slots,
+            .resolved = NULL,
+        };
+    }
+    os_unfair_lock_lock(&importLock);
+    rebindImageBatch(header, slide, specs, count);
+    os_unfair_lock_unlock(&importLock);
+    if (specs != stackSpecs) free(specs);
 }
 
 #pragma mark - the jailbreak's hooker

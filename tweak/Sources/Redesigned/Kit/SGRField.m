@@ -1,16 +1,203 @@
 #import "Core/SGCore.h"
+#import <objc/message.h>
+#include <stdatomic.h>
 #import "SGRField.h"
 #import "SGRMotionBudget.h"
 #import "SGRFlow.h"
 #import "SGRFluid.h"
 #import "SGRBridges.h"
 #import "SGRPalette.h"
+#import "SGRAccent.h"
 #import "SGRTokens.h"
 
 NSNotificationName const SGRFieldColorDidChangeNotification = @"spotifyglass.redesign.fieldColorDidChange";
 NSNotificationName const SGRFieldPaletteDidChangeNotification = @"spotifyglass.redesign.fieldPaletteDidChange";
 
 static const UIEdgeInsets kPageBleed = {600, 0, 600, 0};
+static char kTrackTitleInk;
+
+static void installTrackTitleDraw(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        SEL draw = @selector(drawTextInRect:);
+        Method method = class_getInstanceMethod(UILabel.class, draw);
+        void (*previous)(UILabel *, SEL, CGRect) = (void *)method_getImplementation(method);
+        method_setImplementation(method, imp_implementationWithBlock(^(UILabel *label, CGRect rect) {
+            UIColor *bright = objc_getAssociatedObject(label, &kTrackTitleInk);
+            if (!bright) { previous(label, draw, rect); return; }
+            NSAttributedString *source = label.attributedText;
+            if (!(source ? source.length : label.text.length)) return;
+            [label.traitCollection performAsCurrentTraitCollection:^{
+                UILabel *renderer = [[UILabel alloc] initWithFrame:label.bounds];
+                renderer.bounds = label.bounds;
+                renderer.semanticContentAttribute = label.semanticContentAttribute;
+                if (renderer.effectiveUserInterfaceLayoutDirection != label.effectiveUserInterfaceLayoutDirection)
+                    renderer.semanticContentAttribute = label.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
+                        ? UISemanticContentAttributeForceRightToLeft : UISemanticContentAttributeForceLeftToRight;
+                renderer.font = label.font;
+                renderer.textAlignment = label.textAlignment;
+                renderer.lineBreakMode = label.lineBreakMode;
+                renderer.lineBreakStrategy = label.lineBreakStrategy;
+                renderer.numberOfLines = label.numberOfLines;
+                renderer.adjustsFontSizeToFitWidth = label.adjustsFontSizeToFitWidth;
+                renderer.minimumScaleFactor = label.minimumScaleFactor;
+                renderer.baselineAdjustment = label.baselineAdjustment;
+                renderer.allowsDefaultTighteningForTruncation = label.allowsDefaultTighteningForTruncation;
+                renderer.shadowColor = [label.shadowColor resolvedColorWithTraitCollection:label.traitCollection];
+                renderer.shadowOffset = label.shadowOffset;
+                renderer.enabled = label.enabled;
+                renderer.highlightedTextColor = bright;
+                renderer.highlighted = label.highlighted;
+                if (source) {
+                    NSMutableAttributedString *text = [source mutableCopy];
+                    [text addAttribute:NSForegroundColorAttributeName value:bright range:NSMakeRange(0,text.length)];
+                    renderer.attributedText = text;
+                } else {
+                    renderer.text = label.text;
+                    renderer.textColor = bright;
+                }
+                [renderer drawTextInRect:rect];
+            }];
+        }));
+    });
+}
+
+@interface SGRTrackInk : NSObject
+@property (nonatomic, weak) UIView *cell, *bars;
+@property (nonatomic, weak) UILabel *title;
+@property (nonatomic, copy) NSArray<CALayer *> *signal;
+@property (nonatomic, copy) NSArray<CALayer *> *painted;
+@property (nonatomic, strong) UIColor *color, *applied;
+@property (nonatomic, strong) id filter;
+@end
+
+static char kTrackInk;
+@implementation SGRTrackInk
+- (void)setTitleInk:(UIColor *)bright {
+    UILabel *title = _title;
+    UIColor *old = objc_getAssociatedObject(title, &kTrackTitleInk);
+    if (old == bright || [old isEqual:bright]) return;
+    objc_setAssociatedObject(title, &kTrackTitleInk, bright, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [title setNeedsDisplay];
+}
+- (void)clearLayers {
+    for (CALayer *layer in _painted) {
+        NSMutableArray *filters = [layer.filters mutableCopy];
+        [filters removeObject:_filter];
+        layer.filters = filters.count ? filters : nil;
+    }
+    _painted = nil;
+    _applied = nil;
+}
+- (void)clear {
+    [self setTitleInk:nil];
+    [self clearLayers];
+}
+- (void)detach {
+    [self clear];
+    for (NSString *key in @[@"textColor", @"attributedText", @"text"])
+        [_title removeObserver:self forKeyPath:key];
+    for (CALayer *layer in _signal)
+        for (NSString *key in @[@"hidden", @"opacity", @"bounds"]) [layer removeObserver:self forKeyPath:key];
+    _title = nil;
+    _signal = nil;
+}
+- (void)dealloc {
+    [self detach];
+}
+- (void)paint {
+    if (!_title) { [self clear]; return; }
+    BOOL playing = _signal.count != 0;
+    for (CALayer *layer in _signal)
+        if (layer.hidden || layer.opacity <= .01 || CGRectIsEmpty(layer.bounds)) { playing = NO; break; }
+    if (!_signal.count) {
+        UIColor *token = SGRAccentColor();
+        CGFloat r, g, b, a, ar, ag, ab;
+        // Picked white must not make every ordinary white title a playing title.
+        UIColor *source = _title.textColor;
+        playing = token ? source == token :
+            [source getRed:&r green:&g blue:&b alpha:&a] && [SGRAccent() getRed:&ar green:&ag blue:&ab alpha:&a]
+            && fabs(r - ar) <= .02 && fabs(g - ag) <= .02 && fabs(b - ab) <= .02;
+    }
+    playing |= _bars != nil;
+    CGFloat h, s, v, a;
+    if (!playing || ![_color getHue:&h saturation:&s brightness:&v alpha:&a]) {
+        [self clear];
+        return;
+    }
+    UIColor *bright = [UIColor colorWithHue:h saturation:s > 0 ? MIN(.85, MAX(.45, s)) : 0 brightness:MAX(.9, v) alpha:1];
+    [self setTitleInk:bright];
+    NSMutableArray *layers = [NSMutableArray array];
+    if (_signal.firstObject) [layers addObject:_signal.firstObject];
+    if (_bars) [layers addObjectsFromArray:_bars.layer.sublayers];
+    if ([_applied isEqual:_color] && [_painted isEqual:layers]) return;
+    [self clearLayers];
+    if (!layers.count) return;
+    CGFloat r, g, b;
+    [bright getRed:&r green:&g blue:&b alpha:&a];
+    const float matrix[] = {0,0,0,r,0, 0,0,0,g,0, 0,0,0,b,0, 0,0,0,1,0};
+    Class cls = NSClassFromString(@"CAFilter");
+    SEL make = NSSelectorFromString(@"filterWithType:");
+    if (![cls respondsToSelector:make]) return;
+    _filter = ((id (*)(id, SEL, id))objc_msgSend)(cls, make, @"colorMatrix");
+    [_filter setValue:[NSValue valueWithBytes:matrix objCType:"{CAColorMatrix=ffffffffffffffffffff}"] forKey:@"inputColorMatrix"];
+    if (!_filter) return;
+    for (CALayer *layer in layers) layer.filters = [(layer.filters ?: @[]) arrayByAddingObject:_filter];
+    _painted = layers;
+    _applied = _color;
+}
+- (void)fieldChanged:(NSNotification *)note {
+    SGRArtworkField *field = note.object;
+    if (field.accentPage && [_cell isDescendantOfView:field.accentPage]) {
+        self.color = field.resolvedColor;
+        [self paint];
+    }
+}
+- (void)observeValueForKeyPath:(NSString *)key ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    if (object == _title) {
+        if (!_signal.count) [_cell setNeedsLayout];
+        return;
+    }
+    if (![change[NSKeyValueChangeNewKey] isEqual:change[NSKeyValueChangeOldKey]]) [_cell setNeedsLayout];
+}
+@end
+
+void SGRFieldForgetTrack(UIView *cell) {
+    SGRTrackInk *ink = objc_getAssociatedObject(cell, &kTrackInk);
+    [ink detach];
+    if (ink) objc_setAssociatedObject(cell, &kTrackInk, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+void SGRFieldStyleTrack(UIView *cell, UILabel *title, UIView *indicator, UIView *bars, UIView *row, UIColor *fieldColor) {
+    if (!title) { SGRFieldForgetTrack(cell); return; }
+    installTrackTitleDraw();
+    SGRTrackInk *ink = objc_getAssociatedObject(cell, &kTrackInk);
+    NSMutableArray *signal = nil;
+    if (indicator) {
+        signal = [NSMutableArray array];
+        for (UIView *v = indicator; v; v = v.superview) {
+            [signal addObject:v.layer];
+            if (v == row) break;
+        }
+    }
+    if (ink.title != title || !(ink.signal == signal || [ink.signal isEqual:signal])) {
+        SGRFieldForgetTrack(cell);
+        ink = [SGRTrackInk new];
+        ink.cell = cell;
+        ink.title = title;
+        ink.signal = signal;
+        for (NSString *key in @[@"textColor", @"attributedText", @"text"])
+            [title addObserver:ink forKeyPath:key options:0 context:NULL];
+        for (CALayer *layer in signal)
+            for (NSString *key in @[@"hidden", @"opacity", @"bounds"])
+                [layer addObserver:ink forKeyPath:key options:NSKeyValueObservingOptionNew | NSKeyValueObservingOptionOld context:NULL];
+        [NSNotificationCenter.defaultCenter addObserver:ink selector:@selector(fieldChanged:) name:SGRFieldColorDidChangeNotification object:nil];
+        objc_setAssociatedObject(cell, &kTrackInk, ink, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    ink.bars = bars;
+    ink.color = fieldColor;
+    [ink paint];
+}
 
 SGRArtworkField *SGRPageFieldOn(UIView *view, const void *key) {
     for (UIView *v = view; v; v = v.superview) {
@@ -99,6 +286,9 @@ UIColor *SGRFieldShownColor(UIColor *color) {
 
 @end
 
+@interface SGRArtworkField () <SGRInkSource>
+@end
+
 @implementation SGRArtworkField {
     SGRFieldVeil *_veil;
     CFTimeInterval _heldSince;
@@ -108,8 +298,7 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     CALayer *_backdrop;
     SGRFlowLayer *_flow;
     SGRFluidLayer *_fluidLayer;
-    BOOL _watching, _deferredPalette;
-    id _activeObserver;
+    BOOL _watching, _deferredPalette, _sceneBackgrounded;
     UIColor *_color;          // the color asked for
     UIColor *_shownColor;     // and the one _solid paints for it (-fieldColor)
     UIColor *_paletteColor;   // the last palette's field color, shown again when the override goes
@@ -118,8 +307,85 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     NSString *_identity;
     NSUInteger _generation;
     BOOL _read, _clipCovered;
-    BOOL _colored;
-    NSMutableArray<void (^)(void)> *_whenColored;
+}
+
+static _Atomic BOOL sg_fieldAppResigned;
+static _Atomic BOOL sg_fieldEnteringForeground;
+static NSHashTable<SGRArtworkField *> *sg_liveFields;
+static NSHashTable *sg_backgroundedScenes;
+static NSHashTable *sg_enteringScenes;
+NSNotificationName const SGRArtworkSceneDidChangeNotification = @"spotifyglass.redesign.artworkSceneDidChange";
+
+static void runOnMainSyncOrAsync(dispatch_block_t work) {
+    if (NSThread.isMainThread) work();
+    else dispatch_async(dispatch_get_main_queue(), work);
+}
+
+static id fieldWindowScene(UIWindow *window) {
+    return [window respondsToSelector:@selector(windowScene)] ? window.windowScene : nil;
+}
+
+static BOOL sceneIsBackgrounded(id scene) {
+    if (!scene) return NO;
+    if ([sg_backgroundedScenes containsObject:scene]) return YES;
+    return [scene respondsToSelector:@selector(activationState)] &&
+        [(UIWindowScene *)scene activationState] == UISceneActivationStateBackground;
+}
+
+BOOL SGRArtworkSceneCanPrepare(UIWindow *window) {
+    id scene = fieldWindowScene(window);
+    return [sg_enteringScenes containsObject:scene] || !sceneIsBackgrounded(scene);
+}
+
++ (void)load {
+    sg_liveFields = [NSHashTable weakObjectsHashTable];
+    sg_backgroundedScenes = [NSHashTable weakObjectsHashTable];
+    sg_enteringScenes = [NSHashTable weakObjectsHashTable];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    for (NSNotificationName name in @[UIApplicationWillResignActiveNotification, UIApplicationDidEnterBackgroundNotification]) {
+        [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+            atomic_store(&sg_fieldAppResigned, YES);
+            atomic_store(&sg_fieldEnteringForeground, NO);
+            runOnMainSyncOrAsync(^{
+                for (SGRArtworkField *live in sg_liveFields.allObjects) [live updateMotion];
+            });
+        }];
+    }
+    [center addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        if (!atomic_load(&sg_fieldAppResigned)) return;
+        atomic_store(&sg_fieldEnteringForeground, YES);
+        runOnMainSyncOrAsync(^{
+            for (SGRArtworkField *live in sg_liveFields.allObjects) [live becameActive];
+        });
+    }];
+    [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        atomic_store(&sg_fieldAppResigned, NO);
+        atomic_store(&sg_fieldEnteringForeground, NO);
+        runOnMainSyncOrAsync(^{
+            for (SGRArtworkField *live in sg_liveFields.allObjects) [live becameActive];
+        });
+    }];
+    for (NSNotificationName name in @[UISceneDidEnterBackgroundNotification, UISceneWillEnterForegroundNotification, UISceneDidActivateNotification]) {
+        [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+            id scene = note.object;
+            if (!scene) return;
+            BOOL backgrounded = [note.name isEqualToString:UISceneDidEnterBackgroundNotification];
+            runOnMainSyncOrAsync(^{
+                if ([note.name isEqualToString:UISceneWillEnterForegroundNotification]) [sg_enteringScenes addObject:scene];
+                else [sg_enteringScenes removeObject:scene];
+                if (backgrounded) [sg_backgroundedScenes addObject:scene];
+                else [sg_backgroundedScenes removeObject:scene];
+                // Reconcile the scene's wanted artwork before resuming deferred palette and blur work.
+                [NSNotificationCenter.defaultCenter postNotificationName:SGRArtworkSceneDidChangeNotification object:scene];
+                for (SGRArtworkField *live in sg_liveFields.allObjects) {
+                    if (fieldWindowScene(live.window) != scene) continue;
+                    live->_sceneBackgrounded = backgrounded;
+                    if (backgrounded) [live updateMotion];
+                    else [live becameActive];
+                }
+            });
+        }];
+    }
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -127,11 +393,9 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     self.userInteractionEnabled = NO;
     self.clipsToBounds = NO;
     self.accessibilityElementsHidden = YES;
-    _color = SGRNeutralField();
-
     _solid = [CALayer layer];
     _solid.actions = noActions();
-    _shownColor = paint(_solid, _color);
+    _shownColor = paint(_solid, SGRNeutralField());
     [self.layer addSublayer:_solid];
 
     _black = [CAGradientLayer layer];
@@ -144,16 +408,15 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     _backdrop.contentsGravity = kCAGravityResize;
     _backdrop.hidden = YES;
     [self.layer addSublayer:_backdrop];
-    __weak SGRArtworkField *weakSelf = self;
-    _activeObserver = [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
-        object:nil queue:nil usingBlock:^(NSNotification *note) {
-            dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf becameActive]; });
-        }];
+    [sg_liveFields addObject:self];
     return self;
 }
 
 - (UIColor *)fieldColor {
     return _shownColor;
+}
+- (UIColor *)resolvedColor {
+    return _color;
 }
 
 - (CGFloat)backdropHeightNow {
@@ -191,7 +454,7 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     CGFloat visibleHeight = CGRectIsEmpty(painted) ? backdropHeight : MIN(backdropHeight, painted.size.height - bleed.top);
     _fluidLayer.visibleRect = CGRectMake(bleed.left, bleed.top, bounds.size.width, visibleHeight);
     [CATransaction commit];
-    if (changed && _backdropChanged) _backdropChanged(0);
+    if (changed && _backdropChanged && [self isFrontActive]) _backdropChanged(0);
 }
 
 #pragma mark - the moving field
@@ -200,6 +463,7 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     if (_fluid && !_fluidLayer) {
         _fluidLayer = [SGRFluidLayer layer];
         _fluidLayer.backdropChanged = _backdropChanged;
+        _fluidLayer.activity = SGRFluidActivityInactive;
         _fluidLayer.hidden = YES;
         [self.layer insertSublayer:_fluidLayer above:_solid];
         [self setNeedsLayout];
@@ -216,15 +480,13 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     _fluid = fluid;
     [self prepareRenderer];
     // Turning off Colours also updates motion, which may uncover a retained Fluid layer.
-    if (fluid) {
-        if (_image) [_fluidLayer setArtwork:_image animated:NO];
-        self.flows = NO;
-    }
+    if (fluid) self.flows = NO;
     _black.hidden = fluid || _flows;
     if (fluid) _backdrop.hidden = YES;
     if (!fluid && !_flows) [self readPaletteAnimated:NO];
     [self watch];
     [self updateMotion];
+    if (fluid && _image) [_fluidLayer setArtwork:_image animated:NO];
     [self setNeedsLayout];
 }
 
@@ -282,21 +544,30 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     if (_watching || (!_flows && !_fluid)) return;
     _watching = YES;
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-    for (NSNotificationName name in @[UIApplicationWillResignActiveNotification,
-                                      NSProcessInfoPowerStateDidChangeNotification, NSProcessInfoThermalStateDidChangeNotification,
+    for (NSNotificationName name in @[NSProcessInfoPowerStateDidChangeNotification, NSProcessInfoThermalStateDidChangeNotification,
                                       UIAccessibilityReduceMotionStatusDidChangeNotification]) {
         [center addObserver:self selector:@selector(updateMotionSoon) name:name object:nil];
     }
     SGRObservePlayerTransition(self, ^(id owner) { [owner updateMotion]; });
 }
 
+- (BOOL)isFrontActive {
+    if (atomic_load(&sg_fieldAppResigned) || !SGRArtworkAppIsActive() || _sceneBackgrounded) return NO;
+    id scene = fieldWindowScene(self.window);
+    return ![sg_enteringScenes containsObject:scene] && !sceneIsBackgrounded(scene);
+}
+
+- (BOOL)canPrepareArtwork {
+    return SGRArtworkAppCanPrepare(atomic_load(&sg_fieldAppResigned), atomic_load(&sg_fieldEnteringForeground)) &&
+        SGRArtworkSceneCanPrepare(self.window);
+}
+
 - (void)becameActive {
-    if (_deferredPalette && SGRArtworkAppIsActive()) [self readPaletteAnimated:NO];
+    if (_deferredPalette && [self canPrepareArtwork]) [self readPaletteAnimated:NO];
     [self updateMotion];
 }
 
 - (void)dealloc {
-    if (_activeObserver) [NSNotificationCenter.defaultCenter removeObserver:_activeObserver];
     [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
@@ -314,6 +585,18 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     return _flow.moving || _fluidLayer.artworkMoving;
 }
 
+- (CALayer<SGRInkSurface> *)sgr_inkSurface {
+    CALayer *surface = _flows ? _flow : _fluid ? _fluidLayer : nil;
+    if (!surface || surface.superlayer != self.layer || self.covered || surface.hidden || surface.opacity != 1 ||
+        surface.animationKeys.count || !_black.hidden || !_backdrop.hidden) return nil;
+    for (CALayer *layer in self.layer.sublayers) {
+        if (layer == _solid || layer == surface) continue;
+        // A clip can still be fading out after its model opacity reaches zero.
+        if ((!layer.hidden && layer.opacity > 0) || layer.animationKeys.count) return nil;
+    }
+    return _flows ? _flow : _fluidLayer.sgr_inkSurface;
+}
+
 - (BOOL)isFieldOnscreen {
     return self.window && !self.hidden && !_offscreen;
 }
@@ -322,13 +605,21 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     if (!_flow && !_fluidLayer) return;
     BOOL wasMoving = self.artworkMoving;
     // Keep the last frame for the switcher snapshot.
-    BOOL front = SGRArtworkAppIsActive();
+    BOOL front = [self isFrontActive];
+    BOOL prep = [self canPrepareArtwork];
     BOOL visible = self.isFieldOnscreen;
     BOOL covered = self.covered;
-    _fluidLayer.hidden = !_fluid || covered || !visible;
     BOOL may = visible && front && !SGRPlayerIsTransitioning() && !SGRReduceMotion()
             && !SGRMotionHeldForPowerOrHeat() && !_motionHeld;
-    _fluidLayer.moving = may && _fluid && !covered;
+    if (prep) {
+        _fluidLayer.hidden = !_fluid || covered || !visible;
+        _fluidLayer.moving = may && _fluid && !covered;
+        _fluidLayer.activity = front ? SGRFluidActivityActive : SGRFluidActivityPreparing;
+    } else {
+        _fluidLayer.activity = SGRFluidActivityInactive;
+        _fluidLayer.moving = NO;
+        _fluidLayer.hidden = !_fluid || covered || !visible;
+    }
     BOOL moving = may && _flows && !covered && !_flow.hidden;
     if (_flow.moving != moving) _flow.moving = moving;
     if (wasMoving != self.artworkMoving && _backdropChanged) _backdropChanged(0);
@@ -336,7 +627,9 @@ UIColor *SGRFieldShownColor(UIColor *color) {
 
 - (void)didMoveToWindow {
     [super didMoveToWindow];
-    [self updateMotion];
+    _sceneBackgrounded = sceneIsBackgrounded(fieldWindowScene(self.window));
+    if (self.window && [self canPrepareArtwork]) [self becameActive];
+    else [self updateMotion];
 }
 
 - (void)setHidden:(BOOL)hidden {
@@ -349,16 +642,19 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     __weak SGRArtworkField *weakSelf = self;
     return ^{
         SGRArtworkField *field = weakSelf;
-        if (field.isFieldOnscreen && field.alpha > 0.01 && !field.covered && SGRArtworkAppIsActive() &&
+        if (field.isFieldOnscreen && field.alpha > 0.01 && !field.covered && [field isFrontActive] &&
             field->_backdropChanged) field->_backdropChanged(0);
     };
 }
 
 - (void)applyColor:(UIColor *)color animated:(BOOL)animated {
-    if (!color || CGColorEqualToColor(color.CGColor, _color.CGColor)) return;
+    if (color == _color || [color isEqual:_color]) return;
+    BOOL front = [self isFrontActive];
+    animated = animated && front;
     CALayer *shown = _solid.presentationLayer ?: _solid;
     id from = (__bridge id)shown.backgroundColor;
     _color = color;
+    color = color ?: SGRNeutralField();
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     _shownColor = paint(_solid, color);
@@ -373,12 +669,19 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     }
     [CATransaction commit];
     [NSNotificationCenter.defaultCenter postNotificationName:SGRFieldColorDidChangeNotification object:self userInfo:@{@"color": color}];
-    if (_backdropChanged) _backdropChanged(animated ? SGRCrossfade : 0);
+    if (_backdropChanged && front) _backdropChanged(animated ? SGRCrossfade : 0);
 }
 
 - (void)setProvisionalColor:(UIColor *)color {
     if (_read || !color) return;
-    [self applyColor:SGRFieldColorFor(color) animated:self.window != nil];
+    [self applyColor:SGRFieldColorFor(color) animated:_color && self.window != nil];
+}
+
+- (void)setMainColor:(BOOL)mainColor {
+    if (_mainColor == mainColor) return;
+    _mainColor = mainColor;
+    _paletteCurrent = NO;
+    [self readPaletteAnimated:YES];
 }
 
 - (void)setArtwork:(UIImage *)image identity:(NSString *)identity animated:(BOOL)animated {
@@ -388,7 +691,7 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     _paletteCurrent = NO;
     [self prepareRenderer];
     [self updateMotion];
-    if (_fluid) [_fluidLayer setArtwork:image animated:animated && !_fluidLayer.hidden];
+    if (_fluid) [_fluidLayer setArtwork:image animated:animated && !_fluidLayer.hidden && [self isFrontActive]];
     [self readPaletteAnimated:animated];
 }
 
@@ -397,26 +700,26 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     ++_generation;
     _image = nil;
     _identity = nil;
+    _read = NO;
     _paletteColor = nil;
     _paletteCurrent = _deferredPalette = NO;
     _flow.moving = NO;
     _fluidLayer.moving = NO;
     [_flow removeFromSuperlayer];
-    [_fluidLayer removeFromSuperlayer];
     _flow = nil;
-    _fluidLayer = nil;
+    [_fluidLayer setArtwork:nil animated:NO];
     [_backdrop removeAllAnimations];
     _backdrop.contents = nil;
     _backdrop.hidden = YES;
     [_solid removeAnimationForKey:@"backgroundColor"];
-    [self applyColor:SGRNeutralField() animated:NO];
+    [self applyColor:nil animated:NO];
     if (changed && _backdropChanged) _backdropChanged(0);
 }
 
 - (void)readPaletteAnimated:(BOOL)animated {
     NSUInteger generation = ++_generation;
     if (!_image) return;
-    _deferredPalette = !SGRArtworkAppIsActive();
+    _deferredPalette = ![self canPrepareArtwork];
     if (_deferredPalette) return;
     SGRPaletteRequest request = {.flow = _flows, .mainColor = _mainColor};
     if (_showsBackdrop && !_flows && !_fluid) request.backdropSize = CGSizeMake(self.bounds.size.width > 0 ? self.bounds.size.width : 402, [self backdropHeightNow]);
@@ -424,14 +727,18 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     [SGRPalette paletteForImage:_image request:request completion:^(SGRPalette *palette) {
         SGRArtworkField *field = weakSelf;
         if (!field || !palette || generation != field->_generation) return;
-        [field applyPalette:palette animated:animated && field.window != nil];
+        if (![field canPrepareArtwork]) {
+            field->_deferredPalette = YES;
+            return;
+        }
+        [field applyPalette:palette animated:animated && field.window != nil && [field isFrontActive]];
     }];
 }
 
 #pragma mark - holding a page
 
 - (void)holdPage:(UIView *)page {
-    if (_shown || _read || !page) return;
+    if (_shown || (_read && !_veil) || !page) return;
     if (!_veil) {
         _veil = [[SGRFieldVeil alloc] initWithFrame:page.bounds];
         _heldSince = CACurrentMediaTime();
@@ -458,6 +765,16 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     }
 }
 
+- (void)setAwaitingArtwork:(BOOL)awaiting {
+    if (!_veil || _awaitingArtwork == awaiting) return;
+    if (!awaiting && _read) [self sgr_showPage:@"its replacement artwork is ready"];
+    else _awaitingArtwork = awaiting;
+}
+
+- (BOOL)sgr_readyForPageZoom {
+    return _shown;
+}
+
 - (void)showPage {
     [self sgr_showPage:@"it has no artwork"];
 }
@@ -465,37 +782,14 @@ UIColor *SGRFieldShownColor(UIColor *color) {
 - (void)sgr_showPage:(NSString *)why {
     if (_shown) return;
     _shown = YES;
+    SGRMotion motion = _awaitingArtwork ? SGRMotionRespond : SGRMotionFade;
+    _awaitingArtwork = NO;
     SGRFieldVeil *veil = _veil;
     _veil = nil;
     if (!veil) return;
     static NSUInteger logged;
     if (logged++ < 4) SGLog(@"redesign kit: page shown whole after %.0f ms, %@", (CACurrentMediaTime() - _heldSince) * 1000, why);
-    SGRAnimate(SGRMotionFade, ^{ veil.alpha = 0; }, ^(BOOL finished) { [veil removeFromSuperview]; });
-}
-
-- (void)whenColored:(void (^)(void))colored {
-    if (!colored) return;
-    if (_colored) {
-        colored();
-        return;
-    }
-    if (!_whenColored) _whenColored = [NSMutableArray array];
-    [_whenColored addObject:[colored copy]];
-}
-
-- (void)didColor {
-    if (_colored) return;
-    _colored = YES;
-    NSArray<void (^)(void)> *pending = _whenColored;
-    _whenColored = nil;
-    for (void (^colored)(void) in pending) colored();
-}
-
-- (void)refreshStyleAnimated:(BOOL)animated {
-    [self setNeedsLayout];
-}
-
-- (void)setLyricsBlurred:(BOOL)blurred animated:(BOOL)animated {
+    SGRAnimate(motion, ^{ veil.alpha = 0; }, ^(BOOL finished) { [veil removeFromSuperview]; });
 }
 
 - (void)applyPalette:(SGRPalette *)palette animated:(BOOL)animated {
@@ -530,8 +824,7 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     _paletteColor = palette.fieldColor;
     _paletteCurrent = YES;
     if (!_overrideColor) [self applyColor:palette.fieldColor animated:animated];
-    [self didColor];
-    [self sgr_showPage:@"its artwork was read"];
+    if (!_awaitingArtwork) [self sgr_showPage:@"its artwork was read"];
     [NSNotificationCenter.defaultCenter postNotificationName:SGRFieldPaletteDidChangeNotification object:self];
 }
 
@@ -543,12 +836,12 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     if (color == _overrideColor || [color isEqual:_overrideColor]) return;
     _overrideColor = [color copy];
     BOOL animated = self.window != nil && !_veil;
+    if (_veil) [_solid removeAnimationForKey:@"backgroundColor"];
     if (color) {
         _read = YES;
         [self applyColor:color animated:animated];
-        [self didColor];
-        [self sgr_showPage:@"its owner gave it its color"];
-    } else if (_paletteColor) {
+        if (!_awaitingArtwork) [self sgr_showPage:@"its owner gave it its color"];
+    } else {
         [self applyColor:_paletteColor animated:animated];
     }
 }

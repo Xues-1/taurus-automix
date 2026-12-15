@@ -217,10 +217,6 @@ void SGOpenURL(NSString *url) {
     });
 }
 
-void SGPresentDark(UIViewController *vc) {
-    if (vc) vc.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-}
-
 UIFont *SGCategoryCappedFont(UIFontTextStyle style, UIFontWeight weight, UIContentSizeCategory largest) {
     UIContentSizeCategory current = UIApplication.sharedApplication.preferredContentSizeCategory;
     if (largest && UIContentSizeCategoryCompareToCategory(current, largest) == NSOrderedDescending) current = largest;

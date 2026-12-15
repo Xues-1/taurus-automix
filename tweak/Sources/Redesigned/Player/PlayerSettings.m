@@ -27,6 +27,7 @@
 #import "Settings/SGPageStyle.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Redesigned/Kit/SGRFluid.h"
+#import "Redesigned/Kit/SGRRefinements.h"
 #import "Redesigned/NowPlayingBar/NowPlayingBar.h"
 #import "Shared/AnimatedArtwork/AnimatedArtwork.h"
 #import "Shared/Lyrics/Lyrics.h"
@@ -475,6 +476,8 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                        SGOptionRow(@"Show volume slider", @"Off by default", SGRKeyPlayerVolume),
                        SGOptionRow(@"Match time slider", @"Align its width and track with song progress", SGRKeyPlayerVolumeMatchSlider),
                        SGOptionRow(@"Follow the cover", nil, SGRKeyPlayerFollowsCover),
+                       SGSwitchRow(@"Rolling time digits", @"The digits that change under the progress bar roll into place.",
+                                   SGRKeyPlayerRollingDigits),
                        SGChoiceRow(@"Queue style", @"Restart Spotify after switching", SGRKeyPlayerQueueStyle,
                                    @[@"Spotify", @"Apple Music"], SGRPlayerQueueStyleMusic)],
                        @"The volume slider controls this iPhone, or the speaker while Spotify plays on another device. "

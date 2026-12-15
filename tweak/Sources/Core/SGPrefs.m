@@ -15,7 +15,8 @@ NSSet<NSString *> *SGPrivatePreferenceKeys(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         keys = [NSSet setWithArray:@[SGKeyDriverToken, SGKeyDriverTokenRotated, SGKeyDriverTokenLegacyRotation,
-                                    @"spotifyglass.musixmatch.token", @"spotifyglass.motion.token"]];
+                                    @"spotifyglass.musixmatch.token", @"spotifyglass.motion.token",
+                                    @"spotifyglass.redesign.lyrics.lineCorrections"]];
     });
     return keys;
 }
@@ -31,7 +32,7 @@ void SGPrefsChanged(void) {
     os_unfair_lock_unlock(&memoLock);
 }
 
-static id stored(NSString *key) {
+static void ensureMemo(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         memo = [NSMutableDictionary dictionary];
@@ -39,26 +40,68 @@ static id stored(NSString *key) {
         [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification object:nil queue:nil
                                                     usingBlock:^(NSNotification *note) { SGPrefsChanged(); }];
     });
+}
+
+static id readScalar(NSString *key) {
+    id value = [NSUserDefaults.standardUserDefaults objectForKey:key];
+    // These readers accept numeric values and numeric strings. Other property-list values
+    // from an import or hand edit are unset, including the stock marker.
+    if (![value isKindOfClass:NSNumber.class] && ![value isKindOfClass:NSString.class]) value = nil;
+    return value;
+}
+
+static void publishScalar(NSString *key, id value, NSUInteger generation) {
+    os_unfair_lock_lock(&memoLock);
+    // A write during the read dropped the memo, and the value read may predate it.
+    if (generation == memoGeneration) memo[key] = value ?: NSNull.null;
+    os_unfair_lock_unlock(&memoLock);
+}
+
+static id stored(NSString *key) {
+    ensureMemo();
     os_unfair_lock_lock(&memoLock);
     id value = memo[key];
     NSUInteger generation = memoGeneration;
     os_unfair_lock_unlock(&memoLock);
     if (value) return value == NSNull.null ? nil : value;
-    value = [NSUserDefaults.standardUserDefaults objectForKey:key];
-    // These readers accept numeric values and numeric strings. Other property-list values
-    // from an import or hand edit are unset, including the stock marker.
-    if (![value isKindOfClass:NSNumber.class] && ![value isKindOfClass:NSString.class]) value = nil;
-    os_unfair_lock_lock(&memoLock);
-    // A write during the read dropped the memo, and the value read may predate it.
-    if (generation == memoGeneration) memo[key] = value ?: NSNull.null;
-    os_unfair_lock_unlock(&memoLock);
+    value = readScalar(key);
+    publishScalar(key, value, generation);
     return value;
 }
 
 BOOL SGFlag(NSString *key, BOOL fallback) {
-    id value = stored(key);
-    if (value) return [value boolValue];
-    return fallback && ![stored(SGKeyStock) boolValue];
+    ensureMemo();
+    os_unfair_lock_lock(&memoLock);
+    id value = memo[key];
+    id stock = (value == NSNull.null && fallback) ? memo[SGKeyStock] : nil;
+    NSUInteger generation = memoGeneration;
+    os_unfair_lock_unlock(&memoLock);
+
+    if (value) {
+        if (value != NSNull.null) return [value boolValue];
+        if (!fallback) return NO;
+        if (stock) return stock == NSNull.null ? YES : ![stock boolValue];
+        stock = readScalar(SGKeyStock);
+        publishScalar(SGKeyStock, stock, generation);
+        return ![stock boolValue];
+    }
+
+    value = readScalar(key);
+    if (value || !fallback) {
+        publishScalar(key, value, generation);
+        return value ? [value boolValue] : NO;
+    }
+
+    os_unfair_lock_lock(&memoLock);
+    if (generation == memoGeneration) memo[key] = NSNull.null;
+    stock = memo[SGKeyStock];
+    generation = memoGeneration;
+    os_unfair_lock_unlock(&memoLock);
+    if (stock) return stock == NSNull.null ? YES : ![stock boolValue];
+
+    stock = readScalar(SGKeyStock);
+    publishScalar(SGKeyStock, stock, generation);
+    return ![stock boolValue];
 }
 
 BOOL SGEnabled(NSString *key) {
