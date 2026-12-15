@@ -846,4 +846,33 @@ BOOL SGRArtworkSceneCanPrepare(UIWindow *window) {
     }
 }
 
+- (void)whenColored:(void (^)(void))block {
+    if (!block) return;
+    if (self.resolvedColor) {
+        block();
+        return;
+    }
+    __block id observer = nil;
+    observer = [NSNotificationCenter.defaultCenter addObserverForName:SGRFieldColorDidChangeNotification
+                                                             object:self
+                                                              queue:NSOperationQueue.mainQueue
+                                                         usingBlock:^(NSNotification *note) {
+        if (observer) {
+            [NSNotificationCenter.defaultCenter removeObserver:observer];
+            observer = nil;
+        }
+        block();
+    }];
+}
+
+- (void)refreshStyleAnimated:(BOOL)animated {
+    (void)animated;
+    [self setNeedsLayout];
+}
+
+- (void)setLyricsBlurred:(BOOL)blurred animated:(BOOL)animated {
+    (void)blurred;
+    (void)animated;
+}
+
 @end

@@ -109,6 +109,10 @@ extern NSNotificationName const SGRFieldPaletteDidChangeNotification;
 @property (nonatomic) BOOL awaitingArtwork;
 @property (nonatomic, readonly) BOOL sgr_readyForPageZoom;
 - (void)showPage;
+// Compatibility helpers for callers not yet aligned to Checkpoint 2/3.
+- (void)whenColored:(void (^)(void))block;
+- (void)refreshStyleAnimated:(BOOL)animated;
+- (void)setLyricsBlurred:(BOOL)blurred animated:(BOOL)animated;
 @end
 
 // How long a page waits for its artwork before it is shown anyway. The Music app shows something at once
