@@ -110,6 +110,10 @@ extern NSNotificationName const SGRFieldPaletteDidChangeNotification;
 @property (nonatomic, readonly) BOOL sgr_readyForPageZoom;
 - (void)showPage;
 // Compatibility helpers for callers not yet aligned to Checkpoint 2/3.
+@property (nonatomic) BOOL fills;
+@property (nonatomic) CGFloat backdropOpacity;
+@property (nonatomic) CGFloat fillOpacity;
+@property (nonatomic) CGFloat fluidOpacity;
 - (void)whenColored:(void (^)(void))block;
 - (void)refreshStyleAnimated:(BOOL)animated;
 - (void)setLyricsBlurred:(BOOL)blurred animated:(BOOL)animated;
