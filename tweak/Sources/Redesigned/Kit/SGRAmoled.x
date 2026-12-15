@@ -6,6 +6,12 @@
 // Trees: #121212 sits on the Home, Search, Library and settings scroll views, on list rows, the
 // message bar and the player's bottom gradient view.
 #import "Core/SGCore.h"
+#import "SGRField.h"
+
+static char artworkKey;
+void SGRPreserveArtworkColor(UIColor *color) {
+    objc_setAssociatedObject((__bridge id)color.CGColor, &artworkKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
 
 // Neutral and darker than #1A1A1A, but not already black.
 static BOOL isBaseGrey(CGColorRef color) {
@@ -24,7 +30,7 @@ static CGColorRef copyBlack(CGColorRef color) {
 
 %hook CALayer
 - (void)setBackgroundColor:(CGColorRef)color {
-    if (!isBaseGrey(color)) {
+    if (!isBaseGrey(color) || objc_getAssociatedObject((__bridge id)color, &artworkKey)) {
         %orig;
         return;
     }
