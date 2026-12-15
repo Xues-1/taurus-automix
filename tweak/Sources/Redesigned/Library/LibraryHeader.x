@@ -266,8 +266,8 @@ static NSArray<UIView *> *placeRoot(UIView *header) {
     for (UIView *control in trailing) shared = shared && control.superview == host;
     SGRGlassGroupPill(host, shared ? trailing : @[], &kGroupKey, kGroupHeight, kGroupPad);
     UIView *plus = namedControl(trailing, @"YourLibraryHeader.plus");
-    SGRSystemMenuWatchCreate(plus);
-    if (SGBelowiOS26()) SGRWatchLegacyLibraryCreateDropdown(plus);
+    // Phase 4 (ContextMenu.x): SGRSystemMenuWatchCreate(plus) / SGRWatchLegacyLibraryCreateDropdown(plus).
+    (void)plus;
     CGRect row = controlRow(header, trailing).frame;
     if (SGRLibraryCompact() && header.superview) {
         UIButton *menu = SGRLibraryMenuButton(header);
