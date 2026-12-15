@@ -55,6 +55,48 @@ static BOOL colorAccentLike(UIColor *color) {
     return color && [color getRed:&r green:&g blue:&b alpha:&a] && a > 0.5 && accentLike(r, g, b);
 }
 
+BOOL SGRPlayerAccentLike(UIColor *color) {
+    if (SGRAccentIsToken(color)) return YES;
+    return colorAccentLike(color);
+}
+
+UIColor *SGRPlayerImageInk(UIImage *image) {
+    SGRAccentToken *source = SGRAccentImageSource(image);
+    if (source) return source.color;
+    static char kInkKey;
+    id known = objc_getAssociatedObject(image, &kInkKey);
+    if (known) return known == NSNull.null ? nil : known;
+    enum { kSide = 16 };
+    uint8_t pixels[kSide * kSide * 4] = {0};
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels, kSide, kSide, 8, kSide * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    UIColor *ink = nil;
+    if (context && image.CGImage) {
+        CGContextDrawImage(context, CGRectMake(0, 0, kSide, kSide), image.CGImage);
+        double r = 0, g = 0, b = 0, n = 0;
+        for (int i = 0; i < kSide * kSide; i++) {
+            uint8_t alpha = pixels[i * 4 + 3];
+            if (alpha < 128) continue;
+            r += pixels[i * 4] / (double)alpha;
+            g += pixels[i * 4 + 1] / (double)alpha;
+            b += pixels[i * 4 + 2] / (double)alpha;
+            n++;
+        }
+        if (n >= 4) {
+            CGFloat rgba[] = {r / n, g / n, b / n, 1};
+            CGColorSpaceRef sampledSpace = CGColorSpaceCreateDeviceRGB();
+            CGColorRef sampled = CGColorCreate(sampledSpace, rgba);
+            ink = [UIColor colorWithCGColor:sampled];
+            CGColorRelease(sampled);
+            CGColorSpaceRelease(sampledSpace);
+        }
+    }
+    if (context) CGContextRelease(context);
+    objc_setAssociatedObject(image, &kInkKey, ink ?: NSNull.null, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return ink;
+}
+
 static BOOL cgAccentLike(CGColorRef color) {
     if (!color || CGColorGetNumberOfComponents(color) != 4) return NO;
     const CGFloat *c = CGColorGetComponents(color);
