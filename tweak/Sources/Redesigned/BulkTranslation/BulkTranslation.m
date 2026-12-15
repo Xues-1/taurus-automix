@@ -1,4 +1,5 @@
 #import "Core/SGCore.h"
+#import "Core/SGTopController.h"
 #import "BulkTranslation.h"
 #import "BulkTracks.h"
 #import "Shared/Lyrics/Lyrics.h"
