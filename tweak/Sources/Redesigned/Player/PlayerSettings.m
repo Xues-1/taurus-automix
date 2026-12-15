@@ -350,6 +350,18 @@ static SGModRow *opacitySlider(NSString *title, NSString *key, BOOL (^visible)(v
     return row;
 }
 
+static NSHashTable<UIView *> *sg_lookViews;
+
+void SGRPlayerWatchLook(UIView *unitView) {
+    if (!unitView) return;
+    if (!sg_lookViews) sg_lookViews = [NSHashTable weakObjectsHashTable];
+    [sg_lookViews addObject:unitView];
+}
+
+void SGRPlayerLookChanged(void) {
+    for (UIView *view in sg_lookViews.allObjects) [view setNeedsLayout];
+}
+
 UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     SGRPlayerVolumeOn();
     SGRPlayerShowcase *showcase = [[SGRPlayerShowcase alloc] initWithFrame:CGRectMake(0, 0, 320, kCardMinHeight)];
