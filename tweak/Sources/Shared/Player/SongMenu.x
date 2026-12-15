@@ -59,8 +59,7 @@ static NSString *sheetKey(NSString *uri) {
 static void update(UIViewController *sheet) {
     if (!sheet.viewIfLoaded.window) return;
     UITableView *table = SGTableIn(sheet.view, 6);
-    BOOL discover = table && !SGSheetMenuRead(table) && !SGPlayerMenuReplaced(sheet) &&
-        (SGNativeUI() || !SGPlayerMenuIsPlayers(sheet));
+    BOOL discover = table && !SGSheetMenuRead(table);
     BOOL showAlbum = SGHidden(SGKeySongMenuAlbum);
     if (!discover && !showAlbum) return;
     SGSongMenuModel *model = [SGSongMenuModel model:sheet];
