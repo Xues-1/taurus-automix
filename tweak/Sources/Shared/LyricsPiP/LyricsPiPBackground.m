@@ -59,10 +59,7 @@ static BOOL currentSource(NSString *track, NSArray *source) {
             // This existing API reads local/Spotify metadata URLs and decodes off main. A failed load
             // gets one retry, for a source that is still current; no further attempt follows a second
             // failure (the solid shared fallback stays until the source changes).
-            SGShownTrackArtworkBounded(shown, ^BOOL {
-                SGLyricsPiPBackground *self = weakSelf;
-                return self && generation == self->_sourceGeneration && currentSource(track, source);
-            }, ^(UIImage *cover) {
+            SGShownTrackArtwork(shown, ^(UIImage *cover) {
                 SGLyricsPiPBackground *self = weakSelf;
                 if (!self || generation != self->_sourceGeneration) return;
                 if (!currentSource(track, source)) {

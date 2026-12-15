@@ -132,7 +132,6 @@ extern NSNotificationName const SGKaraokeLookupReadyNotification;
     [center addObserver:self selector:@selector(foreground:) name:UIApplicationDidBecomeActiveNotification object:nil];
     [center addObserver:self selector:@selector(background:) name:UIApplicationDidEnterBackgroundNotification object:nil];
     [center addObserver:self selector:@selector(backgroundChanged:) name:NSUserDefaultsDidChangeNotification object:nil];
-    [center addObserver:self selector:@selector(backgroundChanged:) name:SGNowPlayingInfoDidChangeNotification object:nil];
     [center addObserver:self selector:@selector(backgroundChanged:) name:SGAlbumCoverChanged object:nil];
     return self;
 }
@@ -409,7 +408,7 @@ static NSArray *stylePreferences(void) {
     if ((_artworkTrack || artworkTrack) && ![_artworkTrack isEqualToString:artworkTrack]) return NO;
     NSArray<SGKaraokeLine *> *lines = track.length ? SGKaraokeLinesForTrack(track) : nil;
     if (lines != _sourceLines) return NO;
-    if (!lines.count && SGLyricsLoadFailed(track) != _armedLoadFailed) return NO;
+    if (!lines.count && NO != _armedLoadFailed) return NO;
     if (![_armedMetadata isEqualToArray:[self metadataSnapshotForTrack:artworkTrack]]) return NO;
     BOOL playing = state && state.isPlaying && !state.isPaused && !state.isLoading;
     double duration = isfinite(state.duration) && state.duration > 0 ? state.duration : 0;
@@ -576,10 +575,8 @@ static NSArray *stylePreferences(void) {
     }
     BOOL loadFailed = NO;
     if (kind == SGLyricsPiPTextNoLyrics) {
-        loadFailed = SGLyricsLoadFailed(track);
-        current = loadFailed ? SGL(@"settings.lyrics.load_failed", @"Couldn't load lyrics · Retry")
-            : SGL(@"settings.lyrics.pip.no_lyrics", @"No lyrics available");
-        if (loadFailed) next = SGL(@"settings.lyrics.pip.open_retry", @"Open Spotify to retry");
+        loadFailed = NO;
+        current = SGL(@"settings.lyrics.pip.no_lyrics", @"No lyrics available");
     } else if (kind == SGLyricsPiPTextInstrumental) {
         current = SGL(@"settings.lyrics.pip.instrumental", @"Instrumental");
     } else if (kind == SGLyricsPiPTextUntimed) {
@@ -719,11 +716,11 @@ static NSArray *stylePreferences(void) {
     NSString *credit = track.length ? SGLyricsCreditFor(track) : nil;
     NSArray<SGLyricsLink *> *links = SGLyricsCreditLinks(credit);
     _restoreCredit = NO;
-    if (SGLyricsLoadFailed(track)) {
+    if (NO) {
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:
             SGL(@"settings.lyrics.load_failed", @"Couldn't load lyrics · Retry") message:nil preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:SGL(@"settings.lyrics.retry", @"Retry")
-            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGLyricsRetry(track); }]];
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { SGKaraokeRequestLyrics(track); }]];
         [alert addAction:[UIAlertAction actionWithTitle:SGL(@"common.cancel", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
         SGPresentDark(alert);
         [presenter presentViewController:alert animated:YES completion:nil];
