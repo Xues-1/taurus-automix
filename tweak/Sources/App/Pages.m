@@ -15,6 +15,8 @@
 #import "Shared/Fonts/Fonts.h"
 #import "Shared/ListeningStats/ListeningStats.h"
 #import "Shared/PlanLabel/PlanLabel.h"
+#import "Shared/ContextMenu/MenuSettings.h"
+#import "Shared/Player/SongMenu.h"
 #import "Shared/Lossless/SGLossless.h"
 #import "Shared/Flags/Flags.h"
 #import "Shared/Player/PlayerSettings.h"
@@ -113,8 +115,11 @@ UIViewController *SGAppearanceSettingsPage(void) {
     }
     [rows addObject:sidebarBadgeTextRow()];
     [rows addObject:SGPlanLabelRow()];
+    SGModRow *albumInMenu = SGOptionRow(@"Album in song menus", @"Show the album name next to the artist in a song's More menu", SGKeySongMenuAlbum);
+    [rows addObject:SGWithSymbol(albumInMenu, @"opticaldisc")];
     SGModSection *section = SGNotedSection(nil, rows, @"Some changes apply after you restart Spotify.");
-    return [[SGModPage alloc] initWithTitle:@"Appearance" intro:nil sections:@[section] footer:nil];
+    SGModSection *menus = SGMenuSection(SGRedesignedUIStored());
+    return [[SGModPage alloc] initWithTitle:@"Appearance" intro:nil sections:@[section, menus] footer:nil];
 }
 
 UIViewController *SGNavbarPage(void) {
@@ -171,6 +176,7 @@ UIViewController *SGPlayerSettingsPage(void) {
     if (!native) {
         [browsing addObject:SGWithSymbol(SGSwitchRow(@"Upcoming concerts", @"Show an artist's tour dates under their name", SGKeyConcerts), @"ticket")];
         [browsing addObject:SGWithSymbol(SGSimplifyTitlesRow(), @"text.badge.minus")];
+        [browsing addObject:SGWithSymbol(SGSwitchRow(@"Show recently played songs in queue", nil, SGRKeyPlayerQueueHistory), @"clock.arrow.circlepath")];
     }
     [sections addObject:SGNotedSection(@"Browsing", browsing, @"Applies after you restart Spotify.")];
     [sections addObject:SGNotedSection(@"Lossless", @[

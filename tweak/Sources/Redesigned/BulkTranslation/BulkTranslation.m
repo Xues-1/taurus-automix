@@ -102,3 +102,8 @@ void SGRBulkTranslationPresent(NSString *contextURI, NSString *title) {
         translateNextTrack(tracks, 0, SGLyricsGeminiLanguage(), 0, progress, &cancelled);
     });
 }
+
+void SGRPresentBulkTranslation(UIViewController *presenter, NSString *contextURI) {
+    (void)presenter;
+    SGRBulkTranslationPresent(contextURI, nil);
+}
