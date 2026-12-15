@@ -52,7 +52,9 @@ static SGRArtworkField *fieldIn(UIView *page) {
     field.bleed = kBleed;
     objc_setAssociatedObject(page, &kFieldKey, field, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     __weak UIView *weakPage = page;
-    [field whenColored:^{ SGRRevealMark(weakPage, SGRRevealColor); }];
+    [NSNotificationCenter.defaultCenter addObserverForName:SGRFieldColorDidChangeNotification object:field queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        SGRRevealMark(weakPage, SGRRevealColor);
+    }];
     SGLog(@"redesign album: field on the page %.0fx%.0f", page.bounds.size.width, page.bounds.size.height);
     return field;
 }
