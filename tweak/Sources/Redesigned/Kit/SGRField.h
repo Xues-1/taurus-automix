@@ -22,6 +22,13 @@ static inline BOOL SGRArtworkAppIsActive(void) {
 }
 #endif
 
+// UIKit can still report Background inside WillEnterForeground. Entry authorizes static work only.
+static inline BOOL SGRArtworkAppCanPrepare(BOOL resigned, BOOL enteringForeground) {
+    return enteringForeground || (!resigned && SGRArtworkAppIsActive());
+}
+BOOL SGRArtworkSceneCanPrepare(UIWindow *window);
+extern NSNotificationName const SGRArtworkSceneDidChangeNotification;
+
 // Posted on the main thread by a field whose color changed, with the field as the object and the
 // new color under "color".
 extern NSNotificationName const SGRFieldColorDidChangeNotification;
@@ -35,10 +42,6 @@ extern NSNotificationName const SGRFieldPaletteDidChangeNotification;
 // that does not clip): positive values draw outside. The field never clips.
 @property (nonatomic) UIEdgeInsets bleed;
 @property (nonatomic) BOOL showsBackdrop;
-@property (nonatomic) BOOL fills;
-@property (nonatomic) CGFloat backdropOpacity;
-@property (nonatomic) CGFloat fillOpacity;
-@property (nonatomic) CGFloat fluidOpacity;
 // The player's moving field instead of the still backdrop (SGRFlow.h): the artwork's colors drifting
 // over the whole of the bounds, with no fade to black. It moves only while the field is in a window,
 // the app is in front, the player is not opening or closing, Reduce Motion and Low Power Mode are off
@@ -68,10 +71,12 @@ extern NSNotificationName const SGRFieldPaletteDidChangeNotification;
 // (SGRFieldShownColor), so what is drawn to meet the page ends in the page's own color.
 // SGRFieldColorDidChangeNotification's "color" is the one asked for.
 @property (nonatomic, readonly) UIColor *fieldColor;
+// The resolved field color before surface repaint rules; nil for a field still showing its neutral placeholder.
+@property (nonatomic, readonly) UIColor *resolvedColor;
 
 // The color from the artwork's main color rather than its bottom edge (SGRPaletteRequest's mainColor): a
-// playlist, album or artist page, whose cover dissolves into the field. The player keeps the edge, where its
-// backdrop meets the color. Set before the first artwork.
+// playlist, artist page or album card. Changing this rereads the retained image, so an open album can
+// switch between its card and a full-screen cover dissolving into the bottom edge.
 @property (nonatomic) BOOL mainColor;
 
 // A color Spotify already has for the page (the player's background color, the album's wash), made fit
@@ -89,9 +94,6 @@ extern NSNotificationName const SGRFieldPaletteDidChangeNotification;
 // as the last call is a no-op, and a result that lands after a newer call is dropped. nil keeps
 // what the field shows.
 - (void)setArtwork:(UIImage *)image identity:(NSString *)identity animated:(BOOL)animated;
-- (void)refreshStyleAnimated:(BOOL)animated;
-- (void)whenColored:(void (^)(void))colored;
-- (void)setLyricsBlurred:(BOOL)blurred animated:(BOOL)animated;
 // Withdraw a revoked source immediately, including its rendered layers and outstanding palette.
 - (void)clearArtwork;
 
@@ -102,6 +104,10 @@ extern NSNotificationName const SGRFieldPaletteDidChangeNotification;
 // one that knows it has none releases itself (-showPage). Called from the page's own pass, which keeps the
 // veil on top; nothing once the page has been shown, so a page coming back is never held again.
 - (void)holdPage:(UIView *)page;
+// A cached replacement is loading. Keep the original veil through its first frame,
+// never beyond the existing hold limit or over a page already shown.
+@property (nonatomic) BOOL awaitingArtwork;
+@property (nonatomic, readonly) BOOL sgr_readyForPageZoom;
 - (void)showPage;
 @end
 
@@ -112,9 +118,14 @@ extern const NSTimeInterval SGRFieldHoldLimit;
 // The color a field asked to paint `color` shows (its -fieldColor then): the redesign paints Spotify's base greys
 // black (SGRAmoled.x), and this is that rule's answer, read off a layer. nil for nil. Main thread.
 UIColor *SGRFieldShownColor(UIColor *color);
+// A designated artwork background isn't Spotify's base surface even when dark grey.
+void SGRPreserveArtworkColor(UIColor *color);
 
 // Album, artist and playlist fields: page-sized, behind its contents, bleeding 600pt above and below,
 // using the artwork's main color. Keys remain page-specific; pageName is the existing diagnostic name.
 SGRArtworkField *SGRPageFieldIn(UIView *page, const void *key, NSString *pageName);
 // The nearest ancestor (view included) carrying this page's field.
 SGRArtworkField *SGRPageFieldOn(UIView *view, const void *key);
+
+void SGRFieldStyleTrack(UIView *cell, UILabel *title, UIView *indicator, UIView *bars, UIView *row, UIColor *fieldColor);
+void SGRFieldForgetTrack(UIView *cell);
