@@ -477,12 +477,16 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                        SGOptionRow(@"Match time slider", @"Align its width and track with song progress", SGRKeyPlayerVolumeMatchSlider),
                        SGOptionRow(@"Follow the cover", nil, SGRKeyPlayerFollowsCover),
                        SGBlockSwitchRow(@"Music app icons", @"Apple Music lyrics, AirPlay device and queue glyphs in the footer",
-                                        SGRKeyPlayerMusicIcons, ^{
+                                        ^BOOL { return SGEnabled(SGRKeyPlayerMusicIcons); },
+                                        ^(BOOL on) {
+                                            SGSetEnabled(SGRKeyPlayerMusicIcons, on);
                                             SGRPlayerMusicIconsChanged();
                                             SGRPlayerLookChanged();
                                         }),
                        SGBlockSwitchRow(@"Tinted output device", @"Tint the AirPlay output glyph in the accent color",
-                                        SGRKeyPlayerLitDevice, ^{
+                                        ^BOOL { return SGEnabled(SGRKeyPlayerLitDevice); },
+                                        ^(BOOL on) {
+                                            SGSetEnabled(SGRKeyPlayerLitDevice, on);
                                             SGRPlayerLookChanged();
                                         }),
                        SGSwitchRow(@"Rolling time digits", @"The digits that change under the progress bar roll into place.",
