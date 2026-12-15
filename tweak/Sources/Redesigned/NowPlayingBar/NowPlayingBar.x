@@ -532,7 +532,7 @@ static void togglePlayback(void) {
 static void openPlayer(void) {
     UIView *stop = sg_container.viewIfLoaded;
     for (UIView *v = sgr_nowPlayingCard ?: sg_cardArtwork; v; v = v.superview) {
-        if (SGRFireTapRecognizers(v)) return;
+        if (SGRActivate(v)) return;
         if (v == stop) break;
     }
     SGLog(@"now playing pill: no tap recognizer found on the card to open the player with");
