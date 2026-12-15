@@ -52,6 +52,7 @@ typedef NSString *(^SGRMenuKind)(void);
 // `kind`, which may be nil. The pinned ⋯ of the entity pages needs no call: the Kit records its taps
 // (SGRPinnedMoreRecentButton).
 UIButton *SGRSystemMenuButtonIn(UIView *host, UIView *spotify, SGRMenuItems lead, SGRMenuItems items, SGRMenuKind kind);
+void SGRSystemMenuWatch(UIView *button, NSArray<UIMenuElement *> *(^items)(void), NSString *(^kind)(void));
 
 // The Library header's + (Spotify's control, id=YourLibraryHeader.plus): the Create sheet a touch on it brings up opens
 // as the system menu from it instead, its rows Spotify's Create rows (Components.UI.CreateMenuItemRow) and a pick

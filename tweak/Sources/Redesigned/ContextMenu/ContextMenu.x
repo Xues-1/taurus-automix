@@ -1607,6 +1607,12 @@ static void noteCreateSource(UIView *source) {
     sg_createTouchedAt = CACurrentMediaTime();
 }
 
+void SGRSystemMenuWatch(UIView *button, NSArray<UIMenuElement *> *(^items)(void), NSString *(^kind)(void)) {
+    if (!button.superview) return;
+    SGRMenuItems wrapped = items ? ^NSArray<UIMenuElement *> *(UIButton *btn) { (void)btn; return items(); } : nil;
+    SGRSystemMenuButtonIn(button.superview, button, nil, wrapped, kind);
+}
+
 void SGRWatchLegacyLibraryCreateDropdown(UIView *button) {
     if (!SGBelowiOS26() || ![button isKindOfClass:UIControl.class]) return;
     SGRMenuFront *front = (id)SGRSystemMenuButtonIn(button, button, nil, nil, nil);
