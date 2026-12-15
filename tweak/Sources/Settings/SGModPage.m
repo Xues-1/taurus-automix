@@ -27,6 +27,21 @@ SGModRow *SGHideRow(NSString *title, NSString *subtitle, NSString *key) {
     return row;
 }
 
+SGModRow *SGShownRow(NSString *title, NSString *subtitle, NSString *key) {
+    SGModRow *row = SGHideRow(title, subtitle, key);
+    row.inverted = YES;
+    return row;
+}
+
+SGModRow *SGBlockSwitchRow(NSString *title, NSString *subtitle, BOOL (^get)(void), void (^set)(BOOL on)) {
+    SGModRow *row = [SGModRow new];
+    row.title = title;
+    row.subtitle = subtitle;
+    row.readSwitch = get;
+    row.storeSwitch = set;
+    return row;
+}
+
 // A switch for something the mod adds rather than takes away: off until it is asked for.
 SGModRow *SGOptionRow(NSString *title, NSString *subtitle, NSString *key) {
     SGModRow *row = SGSwitchRow(title, subtitle, key);
@@ -646,13 +661,14 @@ static void showProgress(UITableViewCell *cell, SGModRow *row, BOOL animated) {
     cell.separatorInset = UIEdgeInsetsMake(0, leading ? (tile ? 58 : 48) : 16, 0, 0);
     showProgress(cell, row, NO);
 
-    if (row.key) {
+    if (row.key || row.readSwitch) {
         BOOL locked = flagRowLocked(row);
         // A lock that beats an override shows over one; the others give way to it.
         BOOL beats = NO;
         if (locked) SGLockedFlagValue(row.key, &beats);
         BOOL showsLock = locked && (beats || !SGFlagOverride(row.key));
-        BOOL on = row.flag ? (showsLock ? lockedRowOn(row) : flagRowOn(row)) : SGFlag(row.key, row.defaultOn);
+        BOOL on = row.readSwitch ? row.readSwitch()
+            : row.flag ? (showsLock ? lockedRowOn(row) : flagRowOn(row)) : SGFlag(row.key, row.defaultOn) != row.inverted;
         UIControl *toggle;
         if (row.glows) {
             SGGlowSwitch *glow = [SGGlowSwitch new];
@@ -740,8 +756,9 @@ static void showProgress(UITableViewCell *cell, SGModRow *row, BOOL animated) {
     NSIndexPath *path = [self pathOf:toggle];
     if (!path) return;
     SGModRow *row = [self rowAt:path];
-    if (row.flag) SGSetFlagOverride(row.key, on ? @(!row.forceOff) : nil);
-    else SGSetEnabled(row.key, on);
+    if (row.storeSwitch) row.storeSwitch(on);
+    else if (row.flag) SGSetFlagOverride(row.key, on ? @(!row.forceOff) : nil);
+    else SGSetEnabled(row.key, on != row.inverted);
     if (row.changed) row.changed(on);
     NSTimeInterval wait = [toggle isKindOfClass:SGGlowSwitch.class] ? 0.45 : 0;
     void (^reload)(void) = ^{

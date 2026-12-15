@@ -33,6 +33,9 @@
 @property (nonatomic, copy) NSNotificationName refreshOn;
 // The key of a switch this row waits on: until it is on, the row is dimmed and cannot be used.
 @property (nonatomic, copy) NSString *waitsOn;
+@property (nonatomic) BOOL inverted;
+@property (nonatomic, copy) BOOL (^readSwitch)(void);
+@property (nonatomic, copy) void (^storeSwitch)(BOOL on);
 @end
 
 @interface SGModSection : NSObject
@@ -52,8 +55,10 @@ extern NSString *const SGRestartNote;
 
 SGModRow *SGSwitchRow(NSString *title, NSString *subtitle, NSString *key);   // on until switched off
 SGModRow *SGHideRow(NSString *title, NSString *subtitle, NSString *key);     // off until switched on
+SGModRow *SGShownRow(NSString *title, NSString *subtitle, NSString *key);    // on until switched off (stores YES on off)
 // A switch for something the mod adds rather than takes away: off until it is asked for.
 SGModRow *SGOptionRow(NSString *title, NSString *subtitle, NSString *key);
+SGModRow *SGBlockSwitchRow(NSString *title, NSString *subtitle, BOOL (^get)(void), void (^set)(BOOL on));
 // A switch whose work is not finished: turning it on says so first, and offers the repo.
 SGModRow *SGUnstableRow(NSString *title, NSString *subtitle, NSString *key, NSString *warning);
 SGModRow *SGFlagRow(NSString *title, NSString *key);   // forces one of Spotify's flags on
