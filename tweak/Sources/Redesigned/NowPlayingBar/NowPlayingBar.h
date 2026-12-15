@@ -25,3 +25,4 @@ void SGRDockNowPlayingCard(BOOL docked, CGRect row, UIView *host, BOOL animated)
 // only minimizes while there is, and is left whole otherwise.
 BOOL SGRNowPlayingAvailable(void);
 CGRect SGRLegacyNowPlayingTouchRect(UIView *host);
+void SGRNowPlayingBarFollowTabBar(void);

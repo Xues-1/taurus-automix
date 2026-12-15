@@ -16,5 +16,8 @@ void SGPresentAddTabSheet(UIViewController *owner, NSArray<NSDictionary *> *pres
 // Tab row under the rest runs `remove` once an action sheet has asked.
 void SGPresentEditTabSheet(UIViewController *owner, NSArray<NSDictionary *> *presets, NSDictionary *tab,
                            void (^save)(NSDictionary *tab), void (^remove)(void));
-// The same editor limited to a tab's name and icon, for tabs whose destination Spotify owns.
-void SGPresentEditTabAppearanceSheet(UIViewController *owner, NSDictionary *tab, void (^save)(NSDictionary *tab));
+
+typedef NS_ENUM(NSInteger, SGTabEditorKind) { SGTabEditorStock, SGTabEditorCustom };
+void SGPresentOrganizeTabSheet(UIViewController *owner, SGTabEditorKind kind, NSArray<NSDictionary *> *presets,
+                               NSDictionary *tab, NSString *automaticName, BOOL visible, BOOL apart,
+                               void (^save)(NSDictionary *tab, BOOL visible, BOOL apart), void (^remove)(void));

@@ -582,7 +582,7 @@ static BOOL tabSection(NSInteger section) {
 }
 
 - (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section {
-    return [self headerFor:section] ? SGSectionHeaderHeight() : SGSectionGap;
+    return [self headerFor:section] ? SGSectionHeaderHeight : SGSectionGap;
 }
 
 - (UIView *)tableView:(UITableView *)table viewForFooterInSection:(NSInteger)section {

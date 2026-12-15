@@ -12,6 +12,7 @@ UIColor *SGPageBackground(void);
 UIColor *SGCardBackground(void);
 UIFont *SGTitleFont(void);
 UIFont *SGSubtitleFont(void);
+BOOL SGAccessibilityTextSize(void);
 // Takes the 13pt and 11pt fonts off Spotify's own settings list, once, so the pages match it.
 void SGAdoptFonts(UIView *list, UIView *exclude);
 

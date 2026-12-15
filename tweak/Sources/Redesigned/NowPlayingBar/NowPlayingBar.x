@@ -40,6 +40,10 @@ CGRect SGRLegacyNowPlayingTouchRect(UIView *host) {
     return sg_cardGlass.window && sg_cardGlass.window == host.window ? [host convertRect:sg_cardGlass.bounds fromView:sg_cardGlass] : CGRectNull;
 }
 
+void SGRNowPlayingBarFollowTabBar(void) {
+    SGRNowPlayingBarRefresh();
+}
+
 static CGRect dockedMiniCoverFrameIn(UIView *host);
 
 CGRect SGRNowPlayingArtworkFrameIn(UIView *host) {

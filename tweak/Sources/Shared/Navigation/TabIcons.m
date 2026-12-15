@@ -11,12 +11,43 @@ static UIImage *symbolImage(NSString *name) {
     return [UIImage systemImageNamed:name withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightSemibold]];
 }
 
+UIImage *SGSymbolImage(NSString *name) {
+    if (!name.length) return nil;
+    UIImage *image = symbolImage(name);
+    if (image) return image;
+    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightSemibold];
+    SEL lookup = NSSelectorFromString(@"_systemImageNamed:withConfiguration:allowPrivate:");
+    if ([UIImage respondsToSelector:lookup]) {
+        image = ((UIImage *(*)(id, SEL, id, id, BOOL))objc_msgSend)(UIImage.class, lookup, name, config, YES);
+        if (image) return image;
+    }
+    static id manager;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Class cls = NSClassFromString(@"SFSCoreGlyphsBundle");
+        SEL sel = NSSelectorFromString(@"private");
+        NSBundle *bundle = [cls respondsToSelector:sel] ? ((id (*)(id, SEL))objc_msgSend)(cls, sel) : nil;
+        bundle = bundle ?: [NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/SFSymbols.framework/CoreGlyphsPrivate.bundle"]
+                        ?: [NSBundle bundleWithPath:@"/System/Library/CoreServices/CoreGlyphsPrivate.bundle"];
+        cls = NSClassFromString(@"_UIAssetManager");
+        sel = NSSelectorFromString(@"assetManagerForBundle:");
+        if (bundle && [cls respondsToSelector:sel]) manager = ((id (*)(id, SEL, id))objc_msgSend)(cls, sel, bundle);
+    });
+    if ([manager respondsToSelector:@selector(imageNamed:)]) {
+        @synchronized (manager) {
+            image = ((id (*)(id, SEL, id))objc_msgSend)(manager, @selector(imageNamed:), name);
+        }
+    }
+    return [image imageByApplyingSymbolConfiguration:config] ?: image;
+}
+
 // SPTEncoreIcon exposes one class method per glyph ("podcasts", "heart"), 538 of them in 9.1.78.
 static UIView *encoreView(NSString *name, UIColor *color) {
     Class icon = NSClassFromString(@"SPTEncoreIcon");
     Class view = NSClassFromString(@"SPTEncoreIconView");
-    SEL glyphSel = NSSelectorFromString(name.length ? name : @"star");
-    if (!icon || !view || ![icon respondsToSelector:glyphSel]) return nil;
+    name = name.length ? name : @"star";
+    if (!view || ![SGEncoreGlyphNames() containsObject:name]) return nil;
+    SEL glyphSel = NSSelectorFromString(name);
     id glyph = ((id (*)(id, SEL))objc_msgSend)(icon, glyphSel);
     SPTEncoreIconView *encore = glyph ? [[view alloc] initWithIcon:glyph] : nil;
     [encore setForegroundColor:color];
@@ -30,10 +61,24 @@ static UIView *symbolView(UIImage *image, UIColor *color) {
     return view;
 }
 
+// On a symbol's view: the name it was drawn from, which its UIImage does not give back.
+static char kSymbolNameKey;
+
+static UIView *namedSymbolView(NSString *name, UIImage *image, UIColor *color) {
+    UIView *view = symbolView(image, color);
+    objc_setAssociatedObject(view, &kSymbolNameKey, name, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    return view;
+}
+
+NSString *SGTabIconSymbolName(UIView *icon) {
+    return icon ? objc_getAssociatedObject(icon, &kSymbolNameKey) : nil;
+}
+
 UIView *SGTabIconView(NSString *name, BOOL symbol, UIColor *color) {
     UIImage *image = symbol ? symbolImage(name) : nil;
-    if (image) return symbolView(image, color);
-    return encoreView(name, color) ?: symbolView(symbolImage(@"star.fill"), color);
+    if (image) return namedSymbolView(name, image, color);
+    NSString *fallback = @"star.fill";
+    return encoreView(name, color) ?: namedSymbolView(fallback, symbolImage(fallback), color);
 }
 
 #pragma mark - the catalogs
@@ -139,13 +184,15 @@ void SGLoadSymbolNames(void (^done)(NSArray<NSString *> *names)) {
         // Each name is asked of UIKit, 8,500 of them on iOS 27, so the asking is spread over the cores.
         NSUInteger count = names.count;
         BOOL *draws = calloc(count ?: 1, sizeof(BOOL));
-        dispatch_apply(count, DISPATCH_APPLY_AUTO, ^(size_t i) {
-            id name = names[i];
-            draws[i] = [name isKindOfClass:NSString.class] && !scriptVariant(name) && symbolImage(name);
-        });
         NSMutableArray<NSString *> *kept = [NSMutableArray array];
-        for (NSUInteger i = 0; i < count; i++) if (draws[i]) [kept addObject:names[i]];
-        free(draws);
+        if (draws) {
+            dispatch_apply(count, DISPATCH_APPLY_AUTO, ^(size_t i) {
+                id name = names[i];
+                draws[i] = [name isKindOfClass:NSString.class] && !scriptVariant(name) && symbolImage(name);
+            });
+            for (NSUInteger i = 0; i < count; i++) if (draws[i]) [kept addObject:names[i]];
+            free(draws);
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             loaded = kept.count ? [kept copy] : SGCommonTabSymbols();
             SGLog(@"tab icons: %lu SF Symbols of %lu listed", (unsigned long)kept.count, (unsigned long)names.count);
