@@ -70,7 +70,7 @@
         section == _sections.count - 1 ? SGL(@"menu.hidden", @"Hidden") : SGL(@"menu.more", @"More"));
 }
 
-- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section { return SGSectionHeaderHeight(); }
+- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section { return SGSectionHeaderHeight; }
 
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section {
     if (!section) return SGMenuHasMore(self.layoutKey)
