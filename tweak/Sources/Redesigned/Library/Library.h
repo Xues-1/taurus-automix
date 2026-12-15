@@ -23,6 +23,7 @@
 // launch.
 #define SGRKeyLibraryHideChips @"spotifyglass.redesign.library.hideChips"
 #define SGRKeyLibraryPlayingColour @"spotifyglass.redesign.library.playingColor"
+#define SGRKeyLibrarySongSearch @"spotifyglass.redesign.library.songSearch"
 BOOL SGRLibraryCompact(void);
 
 @class SGRPagePreview, SGModSection;

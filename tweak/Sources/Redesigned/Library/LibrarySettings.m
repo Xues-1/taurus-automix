@@ -116,5 +116,7 @@ SGModSection *SGRLibrarySection(void) {
                         SGRKeyLibraryHideChips), @"libraryPage"),
             SGOptionRow(SGL(@"settings.library.playing_color.title", @"Playing song's color"),
                         SGL(@"settings.library.playing_color.subtitle", @"Use the current song's cover color behind the Library header"), SGRKeyLibraryPlayingColour),
+            SGSwitchRow(@"Search saved songs",
+                        @"Show matching liked songs inline when searching Your Library by title, artist, or album", SGRKeyLibrarySongSearch),
         ], SGL(@"settings.library.compact.note", @"Folders keep their chips. Whenever the menu cannot reach Spotify's controls, the chips stay."));
 }
