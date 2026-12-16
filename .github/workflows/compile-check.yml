@@ -1,0 +1,74 @@
+name: Fast Compile Check (make -k)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  THEOS: ${{ github.workspace }}/theos
+
+jobs:
+  compile-check:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-theos
+      - uses: ./.github/actions/setup-clover
+
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
+        with:
+          go-version-file: WireGuard/go.mod
+          cache-dependency-path: WireGuard/go.sum
+
+      - name: Verify pinned Go release
+        env:
+          GOTOOLCHAIN: local
+        run: test "$(go env GOVERSION)" = "go$(awk '$1 == "go" {print $2}' WireGuard/go.mod)"
+
+      - name: Check the iOS SDK
+        env:
+          MIN_IOS_SDK: "26.5"
+        run: |
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "runner macos-latest ($(uname -m)), $(xcodebuild -version | head -1), iOS SDK $sdk"
+          if [ "$(printf '%s\n%s\n' "$MIN_IOS_SDK" "$sdk" | sort -V | head -1)" != "$MIN_IOS_SDK" ]; then
+            echo "::error::this runner's newest Xcode has the iOS $sdk SDK; Retrine is built against iOS $MIN_IOS_SDK or newer."
+            exit 1
+          fi
+
+      - name: Check layer isolation
+        run: bash scripts/check-layers.sh tweak/Sources
+
+      - name: Check for UTF-8 BOM
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          bad = []
+          root = pathlib.Path("tweak/Sources")
+          exts = {".h", ".m", ".mm", ".x", ".swift"}
+          for p in sorted(root.rglob("*")):
+              if p.suffix in exts and p.read_bytes().startswith(b"\xef\xbb\xbf"):
+                  bad.append(str(p))
+          for p in sorted(pathlib.Path(".github/workflows").glob("*.y*ml")):
+              if p.read_bytes().startswith(b"\xef\xbb\xbf"):
+                  bad.append(str(p))
+          ps = pathlib.Path("scripts/pipeline.sh")
+          if ps.exists() and ps.read_bytes().startswith(b"\xef\xbb\xbf"):
+              bad.append(str(ps))
+          if bad:
+              print("::error::UTF-8 BOM detected in files:\n" + "\n".join(bad))
+              sys.exit(1)
+          print("Zero UTF-8 BOMs found.")
+          PY
+
+      - name: Compile and link tweak (keep-going)
+        run: |
+          if ! xcrun -sdk iphoneos --find clang >/dev/null 2>&1; then
+            export TARGET_CC=clang TARGET_CXX=clang++ TARGET_LD=clang++ \
+                   TARGET_STRIP=strip TARGET_LIPO=lipo TARGET_CODESIGN_ALLOCATE=codesign_allocate TARGET_LIBTOOL=libtool
+          fi
+          env -u MAKELEVEL gmake -C tweak -k WIREGUARD=1 CLOVER=1

@@ -40,6 +40,7 @@ FLEX_DEB="$ROOT/vendor/com.hopeless.autoflex_0.0.1_iphoneos-arm.deb"
 BUNDLE_ID="${BUNDLE_ID:-}"
 
 IN="" OUT="" WITH_FLEX=1 INSTALL=0 NAME="" ICON="" KEEP_WATCH="" PIXIE="${PIXIE:-1}" NO_PLUGINS=0 CLEAN=0 PREBUILT=""
+EXTRA_FILES=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) OUT="$2"; shift 2 ;;
@@ -53,6 +54,7 @@ while [ $# -gt 0 ]; do
     --keep-watch) KEEP_WATCH=1; shift ;;
     --no-plugins) NO_PLUGINS=1; shift ;;
     --clean) CLEAN=1; shift ;;
+    --extra) EXTRA_FILES+=("$2"); shift 2 ;;
     -h|--help) sed -n '1d; /^#/!q; p' "$0"; exit 0 ;;
     *) IN="$1"; shift ;;
   esac
@@ -166,6 +168,7 @@ cp -R "$STAGE" "$WORK/Retrine.bundle"
 python3 -B "$ROOT/scripts/extract-flags.py" "$IN" -o "$WORK/Retrine.bundle/flags.plist"
 FILES=("$TWEAK_DYLIB" "$WORK/Retrine.bundle")
 [ "$WITH_FLEX" = 1 ] && FILES+=("$FLEX_DEB")
+[ "${#EXTRA_FILES[@]}" -gt 0 ] && FILES+=("${EXTRA_FILES[@]}")
 
 # Source-built Live Activity, share-sheet action and Safari extensions.
 if [ "$NO_PLUGINS" = 1 ]; then
