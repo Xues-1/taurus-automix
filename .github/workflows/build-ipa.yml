@@ -17,11 +17,6 @@ on:
         description: "Include FLEX debug tools (for live USB inspection)"
         type: boolean
         default: false
-      eevee_source:
-        description: "Latest EeveeSpotify Premium patch .deb source to inject alongside Retrine"
-        default: reincarnated
-        type: choice
-        options: [reincarnated, reborn, none]
       upload_method:
         description: "Where to put the result"
         default: artifacts
@@ -69,7 +64,7 @@ jobs:
   # kit was made from and the kit has the Pixie companion this Spotify needs, the IPA is assembled here on Linux,
   # with no macOS runner to wait for; otherwise the macOS build below compiles it. A corrupt kit fails the run.
   assemble-linux:
-    if: inputs.runner_hops == 0 && inputs.release_tag == '' && !inputs.include_flex && inputs.eevee_source == 'none'
+    if: inputs.runner_hops == 0 && inputs.release_tag == '' && !inputs.include_flex
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -191,7 +186,6 @@ jobs:
           IN_IPA_URL: ${{ inputs.ipa_url }}
           IN_RELEASE_TAG: ${{ inputs.release_tag }}
           IN_INCLUDE_FLEX: ${{ inputs.include_flex }}
-          IN_EEVEE_SOURCE: ${{ inputs.eevee_source }}
           IN_UPLOAD_METHOD: ${{ inputs.upload_method }}
           IN_REMOVE_PLUGINS: ${{ inputs.remove_plugins }}
           IN_ENABLE_WIREGUARD: ${{ inputs.enable_wireguard }}
@@ -249,7 +243,6 @@ jobs:
               "ipa_url": os.environ["IN_IPA_URL"],
               "release_tag": os.environ["IN_RELEASE_TAG"],
               "include_flex": os.environ["IN_INCLUDE_FLEX"] or "false",
-              "eevee_source": os.environ["IN_EEVEE_SOURCE"] or "reincarnated",
               "upload_method": os.environ["IN_UPLOAD_METHOD"] or "artifacts",
               "remove_plugins": os.environ["IN_REMOVE_PLUGINS"] or "false",
               "enable_wireguard": os.environ["IN_ENABLE_WIREGUARD"] or "true",
@@ -351,38 +344,6 @@ jobs:
         id: spotify
         run: python3 -B scripts/validate-ipa.py ipa/spotify.ipa --github-output "$GITHUB_OUTPUT"
 
-      - name: Download Latest EeveeSpotify Premium Patch
-        if: inputs.eevee_source != 'none'
-        id: eevee
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EEVEE_SOURCE: ${{ inputs.eevee_source }}
-        run: |
-          mkdir -p out/eevee
-          if [ "$EEVEE_SOURCE" = "reincarnated" ]; then
-            REPO="SideloadLabs/EeveeSpotifyReincarnated"
-            TAG="$(gh release view --repo "$REPO" --json tagName --jq '.tagName')"
-            echo "Downloading $REPO release $TAG..."
-            gh release download "$TAG" --repo "$REPO" --pattern "com.eevee.spotify_*_iphoneos-arm64.deb" --dir out/eevee
-          elif [ "$EEVEE_SOURCE" = "reborn" ]; then
-            REPO="whoeevee/EeveeSpotifyReborn"
-            TAG="$(gh release view --repo "$REPO" --json tagName --jq '.tagName')"
-            echo "Downloading $REPO release $TAG..."
-            gh release download "$TAG" --repo "$REPO" --pattern "com.eevee.spotify_*_iphoneos-arm.deb" --pattern "org.swift.protobuf.swiftprotobuf_*_iphoneos-arm.deb" --dir out/eevee
-          fi
-          DEBS=(out/eevee/*.deb)
-          if [ ! -f "${DEBS[0]}" ]; then
-            echo "::error::No EeveeSpotify .deb downloaded for source $EEVEE_SOURCE"
-            exit 1
-          fi
-          echo "repo=$REPO" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "### Premium Patch Injected" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Source: \`$REPO\` (\`$TAG\`)" >> "$GITHUB_STEP_SUMMARY"
-          for d in "${DEBS[@]}"; do
-            echo "- File: \`$(basename "$d")\`" >> "$GITHUB_STEP_SUMMARY"
-          done
-
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: out/extension
@@ -406,11 +367,6 @@ jobs:
           if [ "${{ inputs.include_flex }}" != "true" ]; then ARGS+=(--no-flex); fi
           if [ "${{ inputs.enable_pixie }}" = "true" ]; then ARGS+=(--pixie); else ARGS+=(--no-pixie); fi
           if [ "${{ inputs.remove_plugins }}" = "true" ]; then ARGS+=(--no-plugins); fi
-          if [ -d out/eevee ]; then
-            for d in out/eevee/*.deb; do
-              [ -f "$d" ] && ARGS+=(--extra "$d")
-            done
-          fi
           if ./scripts/pipeline.sh "${ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/ipa-build.log"; then
             exit 0
           else
