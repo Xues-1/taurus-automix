@@ -1,12 +1,20 @@
 // AutoMix's side of Spotify: its settings, through the preferences object Shared/SpotifyPrefs captures, its product
 // state, captured as Spotify makes it, and the probe.
 #import "Core/SGCore.h"
+#import "Core/SGFlagForce.h"
+#import "Core/SGRuntime.h"
 #import "Shared/AdBlock/AdBlock.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/SpotifyPrefs/SpotifyPrefs.h"
 #import "Shared/WireGuard/SGWGABI.h"
 #import "AutoMix.h"
+#import "AutoMixEchoOutDSP.h"
+#import "AutoMixPlayerBridge.h"
+#import "SGAutoMixDualDeckController.h"
 #import "SGTransitionFactsInternal.h"
+#import <objc/runtime.h>
+#include <stdlib.h>
+#include <string.h>
 
 @interface SPTCoreProductState : NSObject
 - (NSString *)stringForKey:(NSString *)key;
@@ -82,6 +90,7 @@ void SGAutoMixApply(BOOL on) {
         [defaults removeObjectForKey:SGKeyAutoMixSaved];
         SGLog(@"automix: off, Spotify back to %@", describe(before));
     }
+    SGAutoMixSettingsChanged();
 }
 
 // The saved array is there exactly while the switch has taken effect, so a mismatch is a switch flipped before
@@ -102,17 +111,21 @@ void SGAutoMixSetStyle(SGAutoMixStyle style) {
     SGSetInt(SGKeyAutoMixStyle, style);
     SGTransitionSettings s;
     if (SGFlag(SGKeyAutoMix, NO) && SGTransitionSettingsRead(&s)) applyStyle(style, s.milliseconds);
+    SGAutoMixSettingsChanged();
 }
 
 void SGAutoMixSetSeconds(NSInteger seconds) {
+    SGSetInt(SGKeyAutoMixLength, seconds);
     SGTransitionSettings s;
     if (!SGTransitionSettingsRead(&s)) {
         SGLog(@"automix: Spotify's settings not read yet, %ld s not written", (long)seconds);
+        SGAutoMixSettingsChanged();
         return;
     }
     s.milliseconds = seconds * 1000;
     if (SGFlag(SGKeyAutoMix, NO)) s.crossfade = YES;
     SGTransitionSettingsWrite(s);
+    SGAutoMixSettingsChanged();
 }
 
 static NSString *productString(NSString *key, BOOL *compatible) {
@@ -232,21 +245,200 @@ static void settingsChanged(void) {
     });
 }
 
-// Observe Spotify's own Playback page as well as the mod's writes. None of the facts machinery writes preferences,
-// changes the queue, or drives playback.
+// Observe Spotify's own Playback page as well as the mod's writes.
 %group SGTransitionPreferenceHooks
 %hook _TtC31Preferences_CorePreferencesImpl28SPTPreferencesImplementation
+- (id)initWithScheduler:(id)scheduler {
+    id preferences = %orig;
+    SGAutoMixPreferencesAvailable(preferences);
+    return preferences;
+}
+- (BOOL)audioAutomix {
+    SGAutoMixPreferencesAvailable(self);
+    return %orig;
+}
+- (BOOL)audioCrossfade {
+    SGAutoMixPreferencesAvailable(self);
+    return %orig;
+}
+- (NSInteger)audioCrossfadeTime {
+    SGAutoMixPreferencesAvailable(self);
+    return %orig;
+}
 - (void)setAudioAutomix:(BOOL)on {
+    SGAutoMixPreferenceChanged(self, @"automix", @(on));
     %orig;
+    SGAutoMixPreferencesAvailable(self);
     settingsChanged();
 }
 - (void)setAudioCrossfade:(BOOL)on {
+    SGAutoMixPreferenceChanged(self, @"crossfade", @(on));
     %orig;
+    SGAutoMixPreferencesAvailable(self);
     settingsChanged();
 }
 - (void)setAudioCrossfadeTime:(NSInteger)milliseconds {
+    SGAutoMixPreferenceChanged(self, @"time", @(milliseconds));
     %orig;
+    SGAutoMixPreferencesAvailable(self);
     settingsChanged();
+}
+%end
+%end
+
+#pragma mark - Tier-1 & Tier-2 Runtime ABI Guards & Hooks
+
+static BOOL sg_methodMatches(Method method, const char *retPrefix, NSArray<NSString *> *argPrefixes) {
+    if (!method) return NO;
+    char *retType = method_copyReturnType(method);
+    BOOL retOK = retType && strncmp(retType, retPrefix, strlen(retPrefix)) == 0;
+    free(retType);
+    if (!retOK) return NO;
+    unsigned int totalArgs = method_getNumberOfArguments(method);
+    if (totalArgs != 2 + argPrefixes.count) return NO;
+    for (NSUInteger i = 0; i < argPrefixes.count; i++) {
+        char *argType = method_copyArgumentType(method, (unsigned int)(i + 2));
+        const char *expected = argPrefixes[i].UTF8String;
+        BOOL argOK = argType && strncmp(argType, expected, strlen(expected)) == 0;
+        free(argType);
+        if (!argOK) return NO;
+    }
+    return YES;
+}
+
+static BOOL sg_tier1Supported = NO;
+
+BOOL SGAutoMixTier1Supported(void) {
+    return sg_tier1Supported;
+}
+
+static BOOL sg_espMethodMatches(Class cls, SEL sel) {
+    Method m = class_getInstanceMethod(cls, sel);
+    return sg_methodMatches(m, "@", @[@"@", @"@"]) || sg_methodMatches(m, "v", @[@"@", @"@"]);
+}
+
+static BOOL sg_tier1ESPSupported(void) {
+    Class espClient = NSClassFromString(@"ESPContextPlayerClientImpl");
+    if (!espClient) return NO;
+    return sg_espMethodMatches(espClient, @selector(play:onResponse:))
+        && sg_espMethodMatches(espClient, @selector(preparePlay:onResponse:))
+        && sg_espMethodMatches(espClient, @selector(updateContext:onResponse:));
+}
+
+static BOOL sg_tier1RemoteConfigSupported(void) {
+    Class remoteCfg = NSClassFromString(@"SPTRemoteConfigCoreImpl");
+    if (!remoteCfg) return NO;
+    Method m = class_getInstanceMethod(remoteCfg, @selector(setConfigurationProto:bootstrap:));
+    return sg_methodMatches(m, "B", @[@"@", @"B"])
+        || sg_methodMatches(m, "c", @[@"@", @"c"])
+        || sg_methodMatches(m, "B", @[@"@", @"c"])
+        || sg_methodMatches(m, "c", @[@"@", @"B"]);
+}
+
+BOOL SGAutoMixRuntimeABISupported(void) {
+    return sg_transitionAPI && NSClassFromString(@"SPTEsperantoPlayer") != nil;
+}
+
+@interface SGAutoMixWatch : NSObject <SGPlayerStateObserver>
+@end
+@implementation SGAutoMixWatch
+- (void)playerStateDidChange:(SPTPlayerState *)state {
+    SGAutoMixPlayerStateChanged(state);
+}
+@end
+
+%group SGAutoMixPlayer
+%hook SPTEsperantoPlayer
+- (id)state {
+    SGAutoMixPlayerAvailable(self);
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    return %orig;
+}
+- (void)addPlayerObserver:(id)observer {
+    %orig;
+    SGAutoMixPlayerAvailable(self);
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+}
+- (id)playContext:(id)context options:(id)options {
+    SGAutoMixPlayerAvailable(self);
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    return %orig(SGAutoMixCopyContext(context), options);
+}
+- (id)playContext:(id)context options:(id)options viewURI:(id)uri {
+    SGAutoMixPlayerAvailable(self);
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    return %orig(SGAutoMixCopyContext(context), options, uri);
+}
+- (id)playContext:(id)context options:(id)options loggingParams:(id)logging origin:(id)origin {
+    SGAutoMixPlayerAvailable(self);
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    return %orig(SGAutoMixCopyContext(context), options, logging, origin);
+}
+- (id)executePlayCommand:(id)context options:(id)options loggingParams:(id)logging origin:(id)origin {
+    SGAutoMixPlayerAvailable(self);
+    SGAutoMixPlayerBridgeRegisterPlayer(self);
+    return %orig(SGAutoMixCopyContext(context), options, logging, origin);
+}
+- (id)preparePlaybackOfContext:(id)context options:(id)options viewURI:(id)uri playOrigin:(id)origin {
+    return %orig(SGAutoMixCopyContext(context), options, uri, origin);
+}
+- (id)preparePlaybackOfContext:(id)context options:(id)options viewURI:(id)uri {
+    return %orig(SGAutoMixCopyContext(context), options, uri);
+}
+- (id)updateWithContext:(id)context {
+    return %orig(SGAutoMixCopyContext(context));
+}
+%end
+%end
+
+%group SGAutoMixTier1ESP
+%hook ESPContextPlayerClientImpl
+- (id)play:(id)request onResponse:(id)response {
+    if (!request || (![request respondsToSelector:@selector(preparePlayRequest)] && ![request respondsToSelector:@selector(context)])) {
+        return %orig;
+    }
+    @try {
+        return %orig(SGAutoMixCopyRequest(request, YES), response);
+    } @catch (NSException *exception) {
+        SGLog(@"automix: ESP play guard fallback (%@)", exception.reason);
+        return %orig;
+    }
+}
+- (id)preparePlay:(id)request onResponse:(id)response {
+    if (!request || ![request respondsToSelector:@selector(context)]) {
+        return %orig;
+    }
+    @try {
+        return %orig(SGAutoMixCopyRequest(request, NO), response);
+    } @catch (NSException *exception) {
+        SGLog(@"automix: ESP preparePlay guard fallback (%@)", exception.reason);
+        return %orig;
+    }
+}
+- (id)updateContext:(id)request onResponse:(id)response {
+    if (!request || ![request respondsToSelector:@selector(context)]) {
+        return %orig;
+    }
+    @try {
+        return %orig(SGAutoMixCopyRequest(request, NO), response);
+    } @catch (NSException *exception) {
+        SGLog(@"automix: ESP updateContext guard fallback (%@)", exception.reason);
+        return %orig;
+    }
+}
+%end
+%end
+
+%group SGAutoMixTier1RemoteConfig
+%hook SPTRemoteConfigCoreImpl
+- (BOOL)setConfigurationProto:(id)configuration bootstrap:(BOOL)bootstrap {
+    if (![configuration isKindOfClass:NSData.class]) return %orig;
+    @try {
+        return %orig(SGAutoMixConfiguration(configuration), bootstrap);
+    } @catch (NSException *exception) {
+        SGLog(@"automix: remoteConfig guard fallback (%@)", exception.reason);
+        return %orig;
+    }
 }
 %end
 %end
@@ -306,7 +498,32 @@ NSDictionary *SGAutoMixProbeCommand(NSDictionary *p, NSString **error) {
     } else {
         SGLog(@"automix: transition preference API unavailable");
     }
-    SGRequireClasses(@[@"SPTCoreProductState"]);
+    if (SGAutoMixRuntimeABISupported()) {
+        %init(SGAutoMixPlayer);
+        BOOL espOK = sg_tier1ESPSupported();
+        BOOL rcOK = sg_tier1RemoteConfigSupported();
+        if (espOK) %init(SGAutoMixTier1ESP);
+        if (rcOK) %init(SGAutoMixTier1RemoteConfig);
+        sg_tier1Supported = espOK && rcOK;
+        if (sg_tier1Supported) {
+            if (SGAutoMixEnabled()) {
+                SGFlagForcer force = ^id(NSString *key) {
+                    return SGAutoMixForcedFlagValue(key);
+                };
+                SGRegisterFlagForcer(YES, force, force);
+            }
+        } else {
+            SGLog(@"automix: Tier 1 ABI unavailable (esp=%d rc=%d), degrading gracefully to Tier 2/3", espOK, rcOK);
+        }
+        SGAutoMixEchoOutDSPRegister();
+        SGAutoMixDualDeckSetupObservers();
+        static SGAutoMixWatch *watch;
+        watch = [SGAutoMixWatch new];
+        SGAddPlayerStateObserver(watch);
+    } else {
+        SGLog(@"automix: core player/prefs ABI check failed, engine disabled");
+    }
+    SGRequireClasses(@[@"SPTCoreProductState", @"SPTEsperantoPlayer", @"SPTPlayerContext"]);
     if (SGFlag(SGKeyAutoMix, NO)) startProbe();
     dispatch_async(dispatch_get_main_queue(), ^{ SGAutoMixStartTransitionObserver(); });
 }

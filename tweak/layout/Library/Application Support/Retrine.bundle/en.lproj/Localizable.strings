@@ -828,9 +828,16 @@
 "settings.automix.artwork.title" = "Artwork moves with the mix";
 "settings.automix.blendlength.format" = "%ld s";
 "settings.automix.blendlength.title" = "Blend length";
+"settings.automix.dualdeck.subtitle" = "Beat-matched isolator and bass swap for Lossless tracks";
+"settings.automix.dualdeck.title" = "On-device dual-deck mix";
+"settings.automix.echoout.subtitle" = "Echo tail into the next song when tempos clash";
+"settings.automix.echoout.title" = "Clash echo-out";
+"settings.automix.engine.section" = "Engine";
 "settings.automix.footer.note" = "AutoMix needs Premium, or Spoof Premium under Premium, ads & privacy.";
 "settings.automix.footer.style" = "Beat-matched works only on some playlists Spotify made. For your own playlists, also turn on Mix in Spotify's queue or the playlist's ⋯ menu.";
 "settings.automix.player.footer" = "In the redesigned player. The progress bar and the cover show crossfades only, as Spotify gives no times for a beat-matched blend.";
+"settings.automix.preservequeue.subtitle" = "Leave songs you manually queued at the front";
+"settings.automix.preservequeue.title" = "Keep hand-queued first";
 "settings.automix.preview.accessibility" = "AutoMix, %@, %@";
 "settings.automix.preview.beatmatched.subtitle" = "%ld s blend, on the beat";
 "settings.automix.preview.beatmatched.title" = "Beat-matched mix";
@@ -840,6 +847,8 @@
 "settings.automix.preview.off.title" = "Every song plays to its end";
 "settings.automix.showprogress.title" = "Transitions in the progress bar";
 "settings.automix.showqueue.title" = "Transitions in the queue";
+"settings.automix.smartshuffle.subtitle" = "Reorder the active queue for beat-matched transitions";
+"settings.automix.smartshuffle.title" = "Smart queue shuffle";
 "settings.automix.style.choice.beatmatched" = "Beat-matched";
 "settings.automix.style.choice.crossfade" = "Crossfade";
 "settings.automix.style.title" = "Style";
@@ -2041,7 +2050,6 @@
 "settings.mod.keychain.failed.title" = "Keychain not cleared";
 "settings.mod.keychain.title" = "Clear Keychain";
 "settings.mod.language.chinese" = "简体中文";
-
 "settings.mod.language.english" = "English";
 "settings.mod.language.footer" = "Applies after you restart Spotify.";
 "settings.mod.language.korean" = "한국어";

@@ -386,6 +386,9 @@ static OSStatus rendered(void *refCon, AudioUnitRenderActionFlags *flags, const 
             SGRenderGateLeave(&sg_dspGate);
         }
     }
+    if (musicBuffer && !(*flags & kAudioUnitRenderAction_OutputIsSilence)) {
+        SGAudioPipelineRunAutoMixOutput(flags, timestamp, bus, frames, data);
+    }
     SGPlayerOutputEffects effects = (admitted && (work & kWorkEffects))
         ? atomic_load_explicit(&sg_outputEffects, memory_order_acquire) : NULL;
     if (!controlSettled || effects || output->settledMusic != musicBuffer)

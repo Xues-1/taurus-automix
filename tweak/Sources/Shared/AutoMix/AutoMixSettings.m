@@ -53,6 +53,15 @@ static SGModRow *playerOption(NSString *title, NSString *key) {
     return row;
 }
 
+static SGModRow *engineRow(NSString *title, NSString *subtitle, NSString *key) {
+    SGModRow *row = SGSwitchRow(title, subtitle, key);
+    row.waitsOn = SGKeyAutoMix;
+    row.changed = ^(BOOL on) {
+        SGAutoMixSettingsChanged();
+    };
+    return row;
+}
+
 UIViewController *SGAutoMixSettingsPage(void) {
     SGAutoMixPreview *preview = [[SGAutoMixPreview alloc] initWithReading:^SGAutoMixPreviewReading {
         if (!SGFlag(SGKeyAutoMix, NO)) return (SGAutoMixPreviewReading){SGAutoMixPreviewOff, lround(blendSeconds())};
@@ -84,6 +93,21 @@ UIViewController *SGAutoMixSettingsPage(void) {
         ^NSString *(double value) { return [NSString stringWithFormat:SGL(@"settings.automix.blendlength.format", @"%ld s"), lround(value)]; });
     blend.waitsOn = SGKeyAutoMix;
 
+    NSArray<SGModRow *> *engine = @[
+        engineRow(SGL(@"settings.automix.dualdeck.title", @"On-device dual-deck mix"),
+                  SGL(@"settings.automix.dualdeck.subtitle", @"Beat-matched isolator and bass swap for Lossless tracks"),
+                  SGKeyAutoMixDualDeck),
+        engineRow(SGL(@"settings.automix.echoout.title", @"Clash echo-out"),
+                  SGL(@"settings.automix.echoout.subtitle", @"Echo tail into the next song when tempos clash"),
+                  SGKeyAutoMixEchoOut),
+        engineRow(SGL(@"settings.automix.smartshuffle.title", @"Smart queue shuffle"),
+                  SGL(@"settings.automix.smartshuffle.subtitle", @"Reorder the active queue for beat-matched transitions"),
+                  SGKeyAutoMixSmartShuffle),
+        engineRow(SGL(@"settings.automix.preservequeue.title", @"Keep hand-queued first"),
+                  SGL(@"settings.automix.preservequeue.subtitle", @"Leave songs you manually queued at the front"),
+                  SGKeyAutoMixPreserveQueue),
+    ];
+
     NSArray<SGModRow *> *player = @[
         playerOption(SGL(@"settings.automix.showprogress.title", @"Transitions in the progress bar"), SGKeyAutoMixShowProgress),
         playerOption(SGL(@"settings.automix.showqueue.title", @"Transitions in the queue"), SGKeyAutoMixShowQueue),
@@ -96,6 +120,7 @@ UIViewController *SGAutoMixSettingsPage(void) {
         note = [NSString stringWithFormat:@"%@ %@", SGL(@"settings.automix.footer.note", @"AutoMix needs Premium, or Spoof Premium under Premium, ads & privacy."), note];
     SGAutoMixPage *page = [[SGAutoMixPage alloc] initWithTitle:SGL(@"settings.automix.title", @"AutoMix") intro:nil sections:@[
         SGNotedSection(nil, @[toggle, style, blend], note),
+        SGSection(SGL(@"settings.automix.engine.section", @"Engine"), engine),
         SGNotedSection(nil, player, SGL(@"settings.automix.player.footer", @"In the redesigned player. The progress bar and the cover show crossfades only, as Spotify gives no times for a beat-matched blend.")),
     ] footer:nil];
     page.preview = preview;

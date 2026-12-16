@@ -41,7 +41,7 @@ endif
 TWEAK_NAME := spotifyglass
 
 # Existing worktrees may still contain a generated source table.
-spotifyglass_FILES := $(shell find Sources -name '*.m' -o -name '*.x' -o -name '*.swift' | sort)
+spotifyglass_FILES := $(shell find Sources -name '*.m' -o -name '*.mm' -o -name '*.x' -o -name '*.swift' | sort)
 spotifyglass_FILES := $(filter-out Sources/Shared/Flags/SGFlagList.m,$(spotifyglass_FILES))
 spotifyglass_SWIFT_BRIDGING_HEADER := Sources/Shared/Player/SongMenuURI.h
 WIREGUARD ?= 0
@@ -49,6 +49,7 @@ ifneq ($(WIREGUARD),1)
 spotifyglass_FILES := $(filter-out Sources/Shared/WireGuard/%,$(spotifyglass_FILES))
 endif
 spotifyglass_CFLAGS := -fobjc-arc -ISources -DSG_VERSION=\"$(SG_VERSION)\"
+spotifyglass_CCFLAGS := -std=c++17
 # The phone driver (Diagnostics/Driver.m) goes only into builds that carry FLEX: scripts/pipeline.sh sets
 # SG_DRIVER=1 for those, and every other build (make release, the release workflow's .deb) leaves it out.
 SG_DRIVER ?= 0
@@ -68,6 +69,10 @@ SG_AUDIO := ../vendor/audio
 spotifyglass_OBJ_FILES := $(SG_AUDIO)/build/ios/libsgaudio.a
 Sources/Shared/AudioEffects/SGDSPCrossfeed.m_CFLAGS := -isystem $(SG_AUDIO)/libbs2b
 Sources/Shared/AudioEffects/SGDSPLiveprog.m_CFLAGS := -isystem $(SG_AUDIO)/wdl/eel2
+Sources/Shared/AutoMix/SGAutoMixLocalAnalyzer.mm_CCFLAGS := -isystem $(SG_AUDIO)/signalsmith-stretch
+Sources/Shared/AutoMix/SGAutoMixDualDeck.mm_CCFLAGS := -isystem $(SG_AUDIO)/signalsmith-stretch
+Sources/Shared/AutoMix/SGAutoMixHandover.mm_CCFLAGS := -isystem $(SG_AUDIO)/signalsmith-stretch
+Sources/Shared/AutoMix/SGAutoMixDualDeckController.mm_CCFLAGS := -isystem $(SG_AUDIO)/signalsmith-stretch
 
 CLOVER ?= 1
 ifeq ($(CLOVER),1)

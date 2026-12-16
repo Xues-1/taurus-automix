@@ -72,7 +72,7 @@ static void classifySelectedSlice(BOOL sliceSilent, uint64_t expectedLife) {
 // The output's mixer's next `frames` frames into `data`, in chunks of at most its largest slice, each with a
 // sample time of the output's own, so Spotify's units never see a time twice (an AU renders a time it has
 // seen from cache). With `sounding`, it stops at the first chunk marked silent (SGPlayerPull).
-static OSStatus pullSource(Output *output, AudioUnit source, const AudioTimeStamp *outputTime, UInt32 frames, AudioBufferList *data, UInt32 *sounding, BOOL processing, AudioUnitRenderActionFlags *delivered, uint32_t pullWork) {
+static OSStatus pullSourceRaw(Output *output, AudioUnit source, const AudioTimeStamp *outputTime, UInt32 frames, AudioBufferList *data, UInt32 *sounding, BOOL processing, AudioUnitRenderActionFlags *delivered, uint32_t pullWork) {
     if (!frames) {
         if (sounding) *sounding = 0;
         return noErr;
@@ -184,4 +184,29 @@ static OSStatus pullSource(Output *output, AudioUnit source, const AudioTimeStam
     }
     if (silent && delivered) *delivered |= kAudioUnitRenderAction_OutputIsSilence;
     return noErr;
+}
+
+typedef struct {
+    Output *output;
+    AudioUnit source;
+    UInt32 *sounding;
+    BOOL processing;
+    AudioUnitRenderActionFlags *delivered;
+    uint32_t pullWork;
+} SGSourcePullThunkCtx;
+
+static OSStatus sg_pullUnderlyingThunk(void *context, UInt32 frames, AudioBufferList *data, const AudioTimeStamp *time) {
+    SGSourcePullThunkCtx *ctx = (SGSourcePullThunkCtx *)context;
+    return pullSourceRaw(ctx->output, ctx->source, time, frames, data, ctx->sounding, ctx->processing, ctx->delivered, ctx->pullWork);
+}
+
+static OSStatus pullSource(Output *output, AudioUnit source, const AudioTimeStamp *outputTime, UInt32 frames, AudioBufferList *data, UInt32 *sounding, BOOL processing, AudioUnitRenderActionFlags *delivered, uint32_t pullWork) {
+    if (processing && !sounding && output == music()) {
+        SGSourcePullThunkCtx ctx = {output, source, NULL, processing, delivered, pullWork};
+        OSStatus preStatus = noErr;
+        if (SGAudioPipelineTryPrePull(frames, data, outputTime, sg_pullUnderlyingThunk, &ctx, &preStatus)) {
+            return preStatus;
+        }
+    }
+    return pullSourceRaw(output, source, outputTime, frames, data, sounding, processing, delivered, pullWork);
 }

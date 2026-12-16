@@ -1,4 +1,5 @@
 #import "AutoMix.h"
+#import "SGAutoMixDualDeckController.h"
 #import "SGTransitionFactsInternal.h"
 #import "Shared/Player/PlayerState.h"
 #import <math.h>
@@ -37,6 +38,7 @@ NSNotificationName const SGAutoMixTransitionDidChangeNotification = @"SGAutoMixT
 @end
 
 static SGTransitionFacts *sg_transition;
+static SGTransitionFacts *sg_engineOverride;
 static NSDictionary *sg_from, *sg_to;
 static NSArray *sg_identity;
 static SGTransitionSettings sg_settings;
@@ -141,27 +143,79 @@ static BOOL sameFacts(SGTransitionFacts *a, SGTransitionFacts *b) {
            a.inStart == b.inStart && a.inEnd == b.inEnd;
 }
 
+void SGAutoMixUpdateTransitionFacts(id state, SGTransitionKind kind, BOOL timesKnown,
+                                    double outStart, double outEnd, double inStart, double inEnd) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SGAutoMixUpdateTransitionFacts(state, kind, timesKnown, outStart, outEnd, inStart, inEnd);
+        });
+        return;
+    }
+    SPTPlayerState *ps = [state isKindOfClass:NSClassFromString(@"SPTPlayerState")] ? (SPTPlayerState *)state : nil;
+    id first = [ps.future isKindOfClass:NSArray.class] ? ps.future.firstObject : nil;
+    SPTPlayerTrack *next = [first isKindOfClass:NSClassFromString(@"SPTPlayerTrack")] ? first : nil;
+    SPTPlayerTrack *track = [ps.track isKindOfClass:NSClassFromString(@"SPTPlayerTrack")] ? ps.track : nil;
+    NSString *fromURI = SGURIString(track.URI), *toURI = SGURIString(next.URI);
+    if (!ps || kind == SGTransitionKindNone || !fromURI.length || !toURI.length) {
+        sg_engineOverride = nil;
+    } else {
+        NSArray *identity = @[fromURI, uid(track) ?: NSNull.null, toURI, uid(next) ?: NSNull.null];
+        SGTransitionKind visualKind = (kind == SGTransitionKindDualDeck || kind == SGTransitionKindEchoOut)
+            ? SGTransitionKindCrossfade : kind;
+        sg_engineOverride = [[SGTransitionFacts alloc] initWithIdentity:identity
+                                                                   kind:visualKind
+                                                             timesKnown:timesKnown
+                                                               outStart:outStart
+                                                                 outEnd:outEnd
+                                                                inStart:inStart
+                                                                  inEnd:inEnd];
+    }
+    SGAutoMixRefreshTransition();
+}
+
 void SGAutoMixRefreshTransition(void) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ SGAutoMixRefreshTransition(); });
+        return;
+    }
     SPTPlayerState *state = SGPlayerState();
     id first = [state.future isKindOfClass:NSArray.class] ? state.future.firstObject : nil;
     SPTPlayerTrack *next = [first isKindOfClass:NSClassFromString(@"SPTPlayerTrack")] ? first : nil;
     SPTPlayerTrack *track = [state.track isKindOfClass:NSClassFromString(@"SPTPlayerTrack")] ? state.track : nil;
     NSString *fromURI = SGURIString(track.URI), *toURI = SGURIString(next.URI);
+    id fromUID = uid(track) ?: NSNull.null, toUID = uid(next) ?: NSNull.null;
     SGTransitionSettings settings = {0};
     BOOL settingsKnown = SGTransitionSettingsRead(&settings);
     SGTransitionFacts *facts = nil;
-    if (settingsKnown && SGPlayerPlaybackIsLocal() && !state.options.repeatingTrack &&
-        (settings.automix || (settings.crossfade && settings.milliseconds > 0)) &&
-        fromURI.length && toURI.length && [SGURIString(state.contextURI) hasPrefix:@"spotify:playlist:"]) {
-        id fromUID = uid(track) ?: NSNull.null, toUID = uid(next) ?: NSNull.null;
+
+    NSString *ddFrom = nil, *ddTo = nil;
+    double ddOutStart = 0, ddOutEnd = 0, ddInStart = 0, ddInEnd = 0;
+    if (fromURI.length && toURI.length &&
+        SGAutoMixDualDeckCurrentWindow(&ddFrom, &ddTo, &ddOutStart, &ddOutEnd, &ddInStart, &ddInEnd) &&
+        [ddFrom isEqualToString:fromURI] && [ddTo isEqualToString:toURI]) {
+        facts = [[SGTransitionFacts alloc] initWithIdentity:@[fromURI, fromUID, toURI, toUID]
+                                                       kind:SGTransitionKindCrossfade
+                                                 timesKnown:YES
+                                                   outStart:ddOutStart
+                                                     outEnd:ddOutEnd
+                                                    inStart:ddInStart
+                                                      inEnd:ddInEnd];
+    } else if (sg_engineOverride && fromURI.length && toURI.length &&
+               [sg_engineOverride.fromURI isEqualToString:fromURI] &&
+               [sg_engineOverride.toURI isEqualToString:toURI]) {
+        facts = sg_engineOverride;
+    } else if (settingsKnown && SGPlayerPlaybackIsLocal() && !state.options.repeatingTrack &&
+               (settings.automix || (settings.crossfade && settings.milliseconds > 0)) &&
+               fromURI.length && toURI.length && [SGURIString(state.contextURI) hasPrefix:@"spotify:playlist:"]) {
         NSDictionary *from = metadata(track, sg_from), *to = metadata(next, sg_to);
         BOOL samePair = same(sg_identity[0], fromURI) && same(sg_identity[1], fromUID) &&
             same(sg_identity[2], toURI) && same(sg_identity[3], toUID);
-        if (samePair && from == sg_from && to == sg_to && settings.automix == sg_settings.automix &&
-            settings.crossfade == sg_settings.crossfade && settings.milliseconds == sg_settings.milliseconds) return;
-        if (!samePair) sg_identity = @[fromURI, fromUID, toURI, toUID];
-        sg_from = from; sg_to = to; sg_settings = settings;
-        facts = derive(sg_identity, from, to, settings);
+        if (!samePair || from != sg_from || to != sg_to || settings.automix != sg_settings.automix ||
+            settings.crossfade != sg_settings.crossfade || settings.milliseconds != sg_settings.milliseconds) {
+            if (!samePair) sg_identity = @[fromURI, fromUID, toURI, toUID];
+            sg_from = from; sg_to = to; sg_settings = settings;
+        }
+        facts = derive(sg_identity, sg_from, sg_to, settings);
     } else {
         sg_identity = nil; sg_from = nil; sg_to = nil;
     }

@@ -74,6 +74,7 @@
 #import "SGOutputControl.h"
 #import "SGPCMRead.h"
 #import "Shared/Lossless/SGAnchor.h"
+#import "Shared/Audio/SGAudioPipeline.h"
 #import "Shared/AudioEffects/AudioEffects.h"
 
 #if TARGET_OS_SIMULATOR
@@ -512,6 +513,9 @@ static NSString *settle(Output *output, AudioStreamBasicDescription *client, Aud
     if (changing) closeDSP();
     uint64_t staged = atomic_exchange(&output->stageGeneration, UINT64_MAX);
     output->settledClient = *client;
+    if (clientKnown && client->mSampleRate > 0) {
+        SGAudioPipelineUpdateSourceFormat(client, unit);
+    }
     BOOL clientChanged = storeFormat(&output->client, client, clientKnown);
     BOOL hardwareChanged = storeFormat(&output->hardware, hardware, hardwareKnown);
     publishOutput(output);

@@ -6,6 +6,8 @@ typedef NS_ENUM(NSInteger, SGTransitionKind) {
     SGTransitionKindNone,
     SGTransitionKindCrossfade,
     SGTransitionKindSpotifyAutomix,
+    SGTransitionKindEchoOut,
+    SGTransitionKindDualDeck,
 };
 
 // Immutable, playing -> first future item only. UID distinguishes repeated queue entries.
