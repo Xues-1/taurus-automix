@@ -257,7 +257,13 @@ void SGRPlayerToggleQueueSide(void);
 // Read at launch. In two columns either choice selects the side column's queue.
 #define SGRKeyPlayerQueueHistory @"spotifyglass.redesign.player.queueHistory"
 #define SGRKeyPlayerQueueStyle @"spotifyglass.redesign.player.queueStyle"
+#define SGRKeyPlayerQueueSwipe @"spotifyglass.redesign.player.queueSwipe"
+#define SGRKeyPlayerQueueSwipeAction @"spotifyglass.redesign.player.queueSwipeAction"
 typedef NS_ENUM(NSInteger, SGRPlayerQueueStyleKind) { SGRPlayerQueueStyleSpotify, SGRPlayerQueueStyleMusic };
+typedef NS_ENUM(NSInteger, SGRPlayerQueueSwipeActionKind) {
+    SGRPlayerQueueSwipeActionRemove,
+    SGRPlayerQueueSwipeActionAdd,
+};
 SGRPlayerQueueStyleKind SGRPlayerQueueStyle(void);
 // The one column's queue page: opens it, turns the page from the lines to it, or puts the cover back while it shows.
 // In the two columns it picks the side column's queue.

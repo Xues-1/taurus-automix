@@ -3157,6 +3157,11 @@
 "settings.player.queue_style.spotify_note" = "Spotify's own queue screen opens over the player, where songs can be reordered and removed.";
 "settings.player.queue_style.subtitle" = "Choose how the queue opens after restart. The two-column iPad player always shows it in the side column.";
 "settings.player.queue_style.title" = "Queue";
+"settings.player.queue_swipe.subtitle" = "Swipe right on a queued song to remove it or add it to the queue.";
+"settings.player.queue_swipe.title" = "Queue swipe";
+"settings.player.queue_swipe_action.add" = "Add to Queue";
+"settings.player.queue_swipe_action.remove" = "Remove from Queue";
+"settings.player.queue_swipe_action.title" = "Queue swipe action";
 "settings.player.redesigned_header.title" = "Redesigned header";
 "settings.player.remember_speed.keywords" = "playback rate tempo semitones persist sliders";
 "settings.player.remember_speed.subtitle" = "Restore your last slider values when Spotify opens again.";

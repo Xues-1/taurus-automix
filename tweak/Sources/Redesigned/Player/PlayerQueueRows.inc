@@ -126,6 +126,12 @@ static const CGFloat kMusicHistoryGap = 25;
     BOOL playable = group.upcoming || ([self canReplay:group] && [self replayable:track back:NULL]);
     cell.accessibilityTraits = playable ? UIAccessibilityTraitButton : UIAccessibilityTraitStaticText;
     cell.selectionStyle = playable ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
+    SGRQueueTrackCell *trackCell = (SGRQueueTrackCell *)cell;
+    trackCell.swipeEnabled = group.upcoming && !_returning;
+    __weak typeof(self) weakSelf = self;
+    trackCell.onSwipeAction = group.upcoming ? ^(SGRQueueTrackCell *swiped, SGRPlayerQueueSwipeActionKind action) {
+        [weakSelf handleSwipeCell:swiped action:action];
+    } : nil;
     return cell;
 }
 

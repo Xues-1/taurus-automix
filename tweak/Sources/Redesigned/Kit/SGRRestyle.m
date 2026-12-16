@@ -744,7 +744,55 @@ static BOOL aboveFooter(UIView *row) {
     return NO;
 }
 
+// Subclass of UIImageView so SGKeepsColor(view) is YES (preserving its fill through SGRRepaint)
+// and clearPaint() skips it even when the field color is pure black (SGRNeutralField).
+@interface SGRRowSwipeBackdrop : UIImageView
+@end
+@implementation SGRRowSwipeBackdrop
+@end
+
+static char kRowBackdropKey;
+
+UIView *SGRRowBackdropOf(UIView *cell) {
+    if (!cell) return nil;
+    SGRRowSwipeBackdrop *backdrop = objc_getAssociatedObject(cell, &kRowBackdropKey);
+    return backdrop.superview ? backdrop : nil;
+}
+
+void SGRRemoveRowBackdrop(UIView *cell) {
+    if (!cell) return;
+    SGRRowSwipeBackdrop *backdrop = objc_getAssociatedObject(cell, &kRowBackdropKey);
+    if (backdrop) {
+        [backdrop removeFromSuperview];
+        objc_setAssociatedObject(cell, &kRowBackdropKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+void SGRApplyRowBackdrop(UIView *cell, UIView *row, UIColor *color) {
+    if (!cell || !row || !color) {
+        SGRRemoveRowBackdrop(cell);
+        return;
+    }
+    SGRRowSwipeBackdrop *backdrop = objc_getAssociatedObject(cell, &kRowBackdropKey);
+    if (!backdrop) {
+        backdrop = [[SGRRowSwipeBackdrop alloc] initWithFrame:row.bounds];
+        backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        backdrop.userInteractionEnabled = NO;
+        backdrop.isAccessibilityElement = NO;
+        objc_setAssociatedObject(cell, &kRowBackdropKey, backdrop, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (backdrop.superview != row) {
+        backdrop.frame = row.bounds;
+        [row insertSubview:backdrop atIndex:0];
+    } else if (row.subviews.firstObject != backdrop) {
+        [row sendSubviewToBack:backdrop];
+    }
+    if (!CGRectEqualToRect(backdrop.frame, row.bounds)) backdrop.frame = row.bounds;
+    if (![backdrop.backgroundColor isEqual:color]) backdrop.backgroundColor = color;
+}
+
 static void clearPaint(UIView *view, UIView *cell, CGFloat wide) {
+    if ([view isKindOfClass:SGRRowSwipeBackdrop.class]) return;
     BOOL full = view.bounds.size.width >= wide;
     if (view != cell && !full && [view isKindOfClass:UICollectionViewCell.class]) return;
     // A row's fade is only ever in place as its mask, so an unmasked view has none to take off.

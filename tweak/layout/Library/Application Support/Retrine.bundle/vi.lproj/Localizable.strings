@@ -3012,6 +3012,11 @@
 "settings.player.queue_devices.title" = "Hàng đợi & thiết bị";
 "settings.player.queue_flip.title" = "Hiệu ứng lật sang hàng đợi";
 "settings.player.queue_history.title" = "Hiện bài vừa phát trong hàng đợi";
+"settings.player.queue_swipe.title" = "Vuốt trong hàng đợi";
+"settings.player.queue_swipe.subtitle" = "Vuốt sang phải trên bài hát trong hàng đợi để xóa hoặc thêm vào hàng đợi.";
+"settings.player.queue_swipe_action.title" = "Hành động vuốt hàng đợi";
+"settings.player.queue_swipe_action.remove" = "Xóa khỏi hàng đợi";
+"settings.player.queue_swipe_action.add" = "Thêm vào hàng đợi";
 "settings.player.queue_style.music" = "Apple Music";
 "settings.player.queue_style.music_note" = "Hàng đợi mở bên trong trình phát dưới ảnh bìa thu nhỏ, kèm nút trộn bài, lặp lại, hẹn giờ tắt và AutoMix phía trên, giống như trong Apple Music. Kéo tay nắm của bài hát để di chuyển. Chạm lại nút đó để đưa ảnh bìa trở lại. AutoMix điều chỉnh chuyển tiếp chung; Hòa âm riêng từng playlist vẫn nằm trong menu ⋯ của playlist.";
 "settings.player.queue_style.spotify" = "Spotify";

@@ -236,3 +236,91 @@
             self->_submittedKey == submitted.firstObject && self->_reportedKey == submitted) [self refreshQueue];
     });
 }
+
+#pragma mark - swiping a queued song
+
+- (void)handleSwipeCell:(SGRQueueTrackCell *)cell action:(SGRPlayerQueueSwipeActionKind)action {
+    NSIndexPath *path = [self.tableView indexPathForCell:cell];
+    if (!path) {
+        [cell resetSwipeAnimated:NO];
+        return;
+    }
+    if (action == SGRPlayerQueueSwipeActionAdd) {
+        [self enqueueTrackAtIndexPath:path];
+        return;
+    }
+    if (![self removeTrackAtIndexPath:path]) {
+        [cell resetSwipeAnimated:YES];
+    }
+}
+
+- (BOOL)removeTrackAtIndexPath:(NSIndexPath *)path {
+    if (_reordering || _heldShow || !_snapshot) {
+        [self refreshQueue];
+        return NO;
+    }
+    id player = _reportPlayer ?: SGPublishedPlayer();
+    if (!queueEditable(_snapshot, player)) return NO;
+    SGRQueueGroup *group = [self groupAt:path.section];
+    if (!group.upcoming || path.row < 0 || path.row >= (NSInteger)group.tracks.count) return NO;
+    SPTPlayerTrack *target = group.tracks[(NSUInteger)path.row];
+    id<SGRQueueSnapshot> snapshot = _snapshot;
+    NSMutableArray *next = [snapshot.nextTracks mutableCopy];
+    NSUInteger at = [next indexOfObjectIdenticalTo:target];
+    if (at == NSNotFound) return NO;
+    [next removeObjectAtIndex:at];
+    NSUInteger previousGroups = _groups.count;
+    BOOL removesSection = group.tracks.count <= 1;
+    _tracks = queueTracks(next, kMaxRows, NO);
+    _groups = _musicStyle ? [self musicGroups] : [self sheetGroups];
+    _submittedKey = _reportedKey.firstObject;
+    _submittedUntil = CACurrentMediaTime() + kSubmittedWait;
+    _optimisticMove = YES;
+    _snapshot = nil;
+    _signature = [self signature];
+    NSArray *submitted = _reportedKey;
+    NSUInteger generation = _fetchGeneration;
+    if (removesSection && _groups.count + 1 == previousGroups) {
+        [self.tableView deleteSections:[NSIndexSet indexSetWithIndex:(NSUInteger)path.section] withRowAnimation:UITableViewRowAnimationRight];
+    } else if (!removesSection && _groups.count == previousGroups) {
+        [self.tableView deleteRowsAtIndexPaths:@[path] withRowAnimation:UITableViewRowAnimationRight];
+    } else {
+        [self.tableView reloadData];
+    }
+    sendMove(player, snapshot, next);
+    SGLog(@"redesign queue: swipe removed %@, %lu songs left", SGURIString(target.URI), (unsigned long)next.count);
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        typeof(self) self = weakSelf;
+        if (self && self->_fetchGeneration == generation && !self->_fetching &&
+            self->_submittedKey == submitted.firstObject && self->_reportedKey == submitted) [self refreshQueue];
+    });
+    return YES;
+}
+
+- (void)enqueueTrackAtIndexPath:(NSIndexPath *)path {
+    SPTPlayerTrack *track = [self trackAt:path];
+    NSURL *uri = track.URI;
+    id player = _reportPlayer ?: SGPlayer();
+    Class wrapperClass = NSClassFromString(@"SPTPlayerQueueWrapperImpl");
+    if (!track || !uri || !player ||
+        ![wrapperClass instancesRespondToSelector:NSSelectorFromString(@"initWithPlayer:")] ||
+        ![wrapperClass instancesRespondToSelector:NSSelectorFromString(@"queueMultipleTracks:loggingParams:")]) return;
+    SPTPlayerTrack *item = track;
+    Class trackClass = NSClassFromString(@"SPTPlayerTrack");
+    SEL initSel = NSSelectorFromString(@"initWithURI:albumURI:artistURI:andUID:");
+    if ([trackClass instancesRespondToSelector:initSel]) {
+        id built = ((id (*)(id, SEL, NSURL *, NSURL *, NSURL *, NSString *))objc_msgSend)([trackClass alloc], initSel, uri, nil, nil, nil);
+        if (built) item = built;
+    }
+    id wrapper = ((id (*)(id, SEL, id))objc_msgSend)([wrapperClass alloc], NSSelectorFromString(@"initWithPlayer:"), player);
+    if (!wrapper) return;
+    id task = ((id (*)(id, SEL, NSArray *, id))objc_msgSend)(wrapper, NSSelectorFromString(@"queueMultipleTracks:loggingParams:"), @[item], nil);
+    static char kQueueWrapperKey;
+    if (task) objc_setAssociatedObject(task, &kQueueWrapperKey, wrapper, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    SGLog(@"redesign queue: swipe enqueued %@", SGURIString(uri));
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf refreshQueue];
+    });
+}

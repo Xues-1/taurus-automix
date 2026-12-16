@@ -3012,6 +3012,11 @@
 "settings.player.queue_devices.title" = "Cola y dispositivos";
 "settings.player.queue_flip.title" = "Transición de giro a la cola";
 "settings.player.queue_history.title" = "Mostrar canciones recientes en la cola";
+"settings.player.queue_swipe.title" = "Deslizar en la cola";
+"settings.player.queue_swipe.subtitle" = "Desliza hacia la derecha en una canción de la cola para quitarla o añadirla a la cola.";
+"settings.player.queue_swipe_action.title" = "Acción al deslizar en la cola";
+"settings.player.queue_swipe_action.remove" = "Quitar de la cola";
+"settings.player.queue_swipe_action.add" = "Añadir a la cola";
 "settings.player.queue_style.music" = "Apple Music";
 "settings.player.queue_style.music_note" = "La cola se abre dentro del reproductor bajo una portada pequeña, con aleatorio, repetir, temporizador y AutoMix encima, como en Apple Music. Arrastra el tirador de una canción para moverla. Toca el botón de nuevo para volver a la portada. AutoMix controla las transiciones globales; Mezcla por playlist sigue en el menú ⋯ de la playlist.";
 "settings.player.queue_style.spotify" = "Spotify";

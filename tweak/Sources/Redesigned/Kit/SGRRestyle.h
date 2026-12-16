@@ -171,6 +171,14 @@ void SGRRestoreCell(UICollectionViewCell *cell, const void *key);
 // into: its own row decides for it.
 void SGRClearCellPaint(UIView *cell);
 
+// Opaque field-colored backdrop placed at index 0 of a sliding tracklist row (`Encore.ListRow` /
+// `RetrievalRow*`) so Spotify 9.2.0's native swipe action shelf behind the row is masked cleanly
+// while dragging and collapses smoothly on release, instead of showing as a full-width gray block
+// through the transparent row. Skipped by SGRClearCellPaint and SGRRepaint.
+void SGRApplyRowBackdrop(UIView *cell, UIView *row, UIColor *color);
+void SGRRemoveRowBackdrop(UIView *cell);
+UIView *SGRRowBackdropOf(UIView *cell);
+
 // Fires one of Spotify's own buttons the way a tap on it would: the first control under `source`, through
 // SGRFire, and through -accessibilityActivate when that control answers its touches some other way. For a
 // control the redesign conceals and draws itself (the action row's buttons, a header's creator line).

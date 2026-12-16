@@ -143,10 +143,15 @@ static UIView *rowIn(UIView *cell) {
 static BOOL applyRow(UIView *cell) {
     clearSurface(cell);
     UIView *row = rowIn(cell);
-    // The Music app's highlight under the finger (SGRPress.h), on the rows only: not the pills or a heading.
-    SGRPressRow(cell, row != nil);
-    if (!row) return NO;
+    if (!row) {
+        SGRRemoveRowBackdrop(cell);
+        SGRPressRow(cell, NO);
+        return NO;
+    }
     clearSurface(row);
+    SGRApplyRowBackdrop(cell, row, SGRPlaylistFieldColor(cell));
+    // The Music app's highlight under the finger (SGRPress.h), on the rows only: not the pills or a heading.
+    SGRPressRow(cell, YES);
 
     // From the leading edge: right to left the artwork is on the right and the text ends at its left edge.
     BOOL rtl = row.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
@@ -239,6 +244,7 @@ static void updateBars(UIView *cell, UIView *row) {
     SGRBarsRowMoved((UIView *)self);
 }
 - (void)prepareForReuse {
+    SGRRemoveRowBackdrop((UIView *)self);
     SGRFieldForgetTrack((UIView *)self);
     [SGRExtraCovers() forget:(UIView *)self];
     SGRForgetBarsRow((UIView *)self, SGRBarsPlaylist);
@@ -368,6 +374,7 @@ static void installChipRow(void) {
     SGRBarsRowMoved((UIView *)self);
 }
 - (void)prepareForReuse {
+    SGRRemoveRowBackdrop((UIView *)self);
     SGRFieldForgetTrack((UIView *)self);
     [SGRExtraCovers() forget:(UIView *)self];
     SGRForgetBarsRow((UIView *)self, SGRBarsPlaylist);
@@ -380,6 +387,17 @@ static void installChipRow(void) {
     sg_hideCuration = SGEnabled(SGRKeyPlaylistHideCuration);
     sg_hideRecommendations = SGFlag(SGRKeyPlaylistHideRecommendations, NO);
     installChipRow();
+    [NSNotificationCenter.defaultCenter addObserverForName:SGRFieldColorDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        UIView *page = [note.object isKindOfClass:UIView.class] ? (UIView *)note.object : nil;
+        if (!page) return;
+        UIView *list = SGRFindByIdentifier(page, SGRPlaylistListIdentifier, NULL)
+            ?: SGRFindByIdentifier(page, SGRCollectionArtistListIdentifier, NULL);
+        if ([list isKindOfClass:UICollectionView.class]) {
+            for (UICollectionViewCell *cell in ((UICollectionView *)list).visibleCells) [cell setNeedsLayout];
+        } else if ([list isKindOfClass:UITableView.class]) {
+            for (UITableViewCell *cell in ((UITableView *)list).visibleCells) [cell setNeedsLayout];
+        }
+    }];
     %init;
     SGRequireClasses(@[@"_TtC35ListUXPlatform_FreeTierPlaylistImpl25ElementCollectionViewCell", @"SPTEncoreSwipeableTableViewCell"]);
 }

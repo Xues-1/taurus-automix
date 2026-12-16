@@ -1386,6 +1386,24 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     SGModRow *size = SGMenuRow(SGL(@"settings.player.lyric_line.size", @"Lyrics line size"), lineSizes,
         ^NSString *{ return lineSizes[SGRPlayerLineSmall() ? 1 : 0]; }, ^(NSInteger i) { SGRSetPlayerLineSmall(i == 1); });
     size.waitsOn = SGRKeyPlayerLyricLine;
+    SGModRow *queueSwipe = SGSwitchRow(SGL(@"settings.player.queue_swipe.title", @"Queue swipe"),
+                                       SGL(@"settings.player.queue_swipe.subtitle", @"Swipe right on a queued song to remove it or add it to the queue."),
+                                       SGRKeyPlayerQueueSwipe);
+    NSArray<NSString *> *queueSwipeActions = @[
+        SGL(@"settings.player.queue_swipe_action.remove", @"Remove from Queue"),
+        SGL(@"settings.player.queue_swipe_action.add", @"Add to Queue")
+    ];
+    SGModRow *queueSwipeAction = SGMenuRow(SGL(@"settings.player.queue_swipe_action.title", @"Queue swipe action"),
+                                           queueSwipeActions,
+        ^NSString *{
+            NSInteger idx = SGInt(SGRKeyPlayerQueueSwipeAction, SGRPlayerQueueSwipeActionRemove);
+            return queueSwipeActions[(idx == SGRPlayerQueueSwipeActionAdd) ? 1 : 0];
+        },
+        ^(NSInteger i) {
+            SGSetInt(SGRKeyPlayerQueueSwipeAction, i == 1 ? SGRPlayerQueueSwipeActionAdd : SGRPlayerQueueSwipeActionRemove);
+        });
+    SGSearchIdentified(queueSwipeAction, SGRKeyPlayerQueueSwipeAction);
+    queueSwipeAction.waitsOn = SGRKeyPlayerQueueSwipe;
 
     NSMutableArray<SGModSection *> *sections = [backgroundSections(^SGModPage *{ return weakPlayerPage; },
         ^{ [weakPlayerPage backgroundChanged]; }, ^{ [weakPlayerPage noClipPicked]; }, ^{ [weakPlayerPage.preview holdField]; }) mutableCopy];
@@ -1401,6 +1419,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                                                   SGRKeyPlayerRollingDigits), @"playerRollingDigits"),
                                       addButton, musicIcons, litDevice, queueStyle,
                                       SGSwitchRow(SGL(@"settings.player.queue_history.title", @"Show recently played songs in queue"), nil, SGRKeyPlayerQueueHistory),
+                                      queueSwipe, queueSwipeAction,
                                       landscape,
                                       SGOptionRow(SGL(@"settings.player.music_close.title", @"Music-like player close"),
                                                   SGL(@"settings.player.music_close.subtitle", @"Tap to close into the mini player in stages. If you drag down, the player follows your finger. Restart Spotify to apply."),

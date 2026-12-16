@@ -233,6 +233,7 @@ static NSString *blendInto(SPTPlayerTrack *next) {
 @class SGRQueueTrackCell;
 @interface SGRPlayerQueueController : UITableViewController <SGPlayerStateObserver>
 - (void)bindMotionCell:(SGRQueueTrackCell *)cell;
+- (void)handleSwipeCell:(SGRQueueTrackCell *)cell action:(SGRPlayerQueueSwipeActionKind)action;
 // In the two column player's side column, or the Music app's page in the player, rather than a sheet: nothing to close.
 @property (nonatomic) BOOL embedded;
 @property (nonatomic) BOOL fromBar;

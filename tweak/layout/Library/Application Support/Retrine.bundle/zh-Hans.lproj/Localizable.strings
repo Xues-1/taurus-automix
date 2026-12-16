@@ -3012,6 +3012,11 @@
 "settings.player.queue_devices.title" = "播放队列与设备";
 "settings.player.queue_flip.title" = "播放队列翻转过渡";
 "settings.player.queue_history.title" = "在播放队列中显示最近播放的歌曲";
+"settings.player.queue_swipe.title" = "队列滑动操作";
+"settings.player.queue_swipe.subtitle" = "在队列歌曲上向右滑动以将其移出队列或添加到队列。";
+"settings.player.queue_swipe_action.title" = "队列滑动操作方式";
+"settings.player.queue_swipe_action.remove" = "从队列中移除";
+"settings.player.queue_swipe_action.add" = "添加到队列";
 "settings.player.queue_style.music" = "Apple Music";
 "settings.player.queue_style.music_note" = "播放队列在播放器内打开，位于小封面下方，上方有随机播放、循环播放、睡眠定时器和 AutoMix，与 Apple Music 一致。拖动歌曲的手柄即可移动它。再次点按按钮可恢复封面。AutoMix 控制全局过渡；每个歌单的“混排”仍在该歌单的 ⋯ 菜单中。";
 "settings.player.queue_style.spotify" = "Spotify";

@@ -2,6 +2,7 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import <stdatomic.h>
 #import "Core/SGCore.h"
+#import "Shared/AnimatedArtwork/AnimatedArtwork.h"
 #import "Shared/Player/NowPlayingExtras.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SpeedPitch.h"
@@ -23,6 +24,69 @@ static _Thread_local NSUInteger sg_suppressInfoChange;
 // only on an actual resend, not on every report when nobody needs metadata.
 static atomic_bool sg_playerClockNewer;
 static atomic_bool sg_hideExplicit;
+static __weak UIButton *sg_playerAddButton;
+static BOOL sg_likedKnown, sg_likedState;
+static NSString *sg_likedTrackURI;
+
+static BOOL lockScreenLyricsStarOwnsLikeCommand(void) {
+    if (@available(iOS 26.0, *)) {
+        return SGHidden(SGKeyLockScreenStar) && SGLockScreenArtwork() != SGLockArtworkOff;
+    }
+    return NO;
+}
+
+static BOOL isPlayerAddButton(UIView *button) {
+    if (![button.accessibilityIdentifier isEqualToString:@"Components.UI.AddToButton"]) return NO;
+    for (UIView *view = button; view; view = view.superview) {
+        UIResponder *next = view.nextResponder;
+        if (![next isKindOfClass:UIViewController.class]) continue;
+        NSString *name = NSStringFromClass(next.class);
+        if ([name hasSuffix:@"InformationElementsUnit"] || [name hasSuffix:@"DJMInformationUnitViewController"]) return YES;
+    }
+    return NO;
+}
+
+static void syncSystemLikeStar(void) {
+    if (lockScreenLyricsStarOwnsLikeCommand()) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (lockScreenLyricsStarOwnsLikeCommand()) return;
+        UIButton *button = sg_playerAddButton;
+        SPTPlayerState *state = SGPlayerState();
+        NSString *uri = SGURIString(state.track.URI);
+        BOOL hasLiked = NO;
+        BOOL isLiked = NO;
+        if (button) {
+            hasLiked = YES;
+            isLiked = button.isSelected;
+            sg_likedKnown = YES;
+            sg_likedState = isLiked;
+            sg_likedTrackURI = uri;
+        } else if (uri.length && [uri isEqualToString:sg_likedTrackURI] && sg_likedKnown) {
+            hasLiked = YES;
+            isLiked = sg_likedState;
+        } else if ([state.track.metadata isKindOfClass:NSDictionary.class]) {
+            id val = state.track.metadata[@"collection.in_collection"] ?: state.track.metadata[@"is_in_collection"];
+            if (val) {
+                hasLiked = YES;
+                isLiked = [val isKindOfClass:NSString.class] ? [val isEqualToString:@"true"] : [val boolValue];
+            }
+        }
+        if (!hasLiked) return;
+        MPFeedbackCommand *like = MPRemoteCommandCenter.sharedCommandCenter.likeCommand;
+        if (!like) return;
+        if (!like.enabled) like.enabled = YES;
+        if (like.active != isLiked) [like setActive:isLiked];
+    });
+}
+
+static void notePlayerAddButton(UIButton *button) {
+    if (!isPlayerAddButton(button)) return;
+    sg_playerAddButton = button;
+    sg_likedKnown = YES;
+    sg_likedState = button.isSelected;
+    sg_likedTrackURI = SGURIString(SGPlayerState().track.URI);
+    syncSystemLikeStar();
+}
 
 static void ensureInit(void) {
     static dispatch_once_t once;
@@ -49,7 +113,9 @@ void SGNowPlayingSuppressInfoChange(void (^work)(void)) {
 @interface SGExtrasClockObserver : NSObject <SGPlayerStateObserver>
 @end
 @implementation SGExtrasClockObserver
-- (void)playerStateDidChange:(SPTPlayerState *)state {}
+- (void)playerStateDidChange:(SPTPlayerState *)state {
+    syncSystemLikeStar();
+}
 - (void)playerStateDidReport:(SPTPlayerState *)state { atomic_store(&sg_playerClockNewer, true); }
 @end
 
@@ -62,6 +128,7 @@ static void infoChanged(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         @synchronized (sg_lock) { sg_notificationPending = NO; }
         [NSNotificationCenter.defaultCenter postNotificationName:SGNowPlayingInfoDidChangeNotification object:nil];
+        syncSystemLikeStar();
     });
 }
 
@@ -280,6 +347,21 @@ void SGNowPlayingSetHideExplicit(BOOL hide) {
     %orig(withExtras);
     for (void (^cb)(void) in retired) cb();
     infoChanged();
+}
+%end
+
+%hook UIButton
+- (void)setSelected:(BOOL)selected {
+    %orig;
+    notePlayerAddButton(self);
+}
+- (void)setEnabled:(BOOL)enabled {
+    %orig;
+    notePlayerAddButton(self);
+}
+- (void)didMoveToWindow {
+    %orig;
+    if (self.window) notePlayerAddButton(self);
 }
 %end
 

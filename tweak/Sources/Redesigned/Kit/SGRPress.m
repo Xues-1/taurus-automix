@@ -2,6 +2,7 @@
 #import "Core/SGCore.h"
 #import "SGRPress.h"
 #import "SGRHeroVeil.h"
+#import "SGRRestyle.h"
 #import "SGRTokens.h"
 
 // A scrolling press waits this long for the finger to rest, and is over once it moves this far: a scroll view
@@ -362,13 +363,14 @@ void SGRPressRow(UIView *cell, BOOL isRow) {
         dispatch_once(&once, ^{ SGLog(@"redesign kit: track rows highlight under the finger (%@)", NSStringFromClass(cell.class)); });
     }
     if (!objc_getAssociatedObject(cell, &kRowOnKey)) objc_setAssociatedObject(cell, &kRowOnKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    CGRect frame = CGRectInset(cell.bounds, kRowInsetX, kRowInsetY);
+    UIView *host = SGRRowBackdropOf(cell) ?: cell;
+    CGRect frame = CGRectInset(host.bounds, kRowInsetX, kRowInsetY);
     CGColorRef color = rowWashColor().CGColor;
-    if (wash.superlayer == cell.layer && CGRectEqualToRect(wash.frame, frame) && CGColorEqualToColor(wash.backgroundColor, color)) return;
+    if (wash.superlayer == host.layer && CGRectEqualToRect(wash.frame, frame) && CGColorEqualToColor(wash.backgroundColor, color)) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    // Behind everything the cell draws.
-    if (wash.superlayer != cell.layer) [cell.layer insertSublayer:wash atIndex:0];
+    // Behind everything the row draws, and above the swipe backdrop when one is mounted.
+    if (wash.superlayer != host.layer) [host.layer insertSublayer:wash atIndex:0];
     wash.frame = frame;
     wash.backgroundColor = color;
     [CATransaction commit];

@@ -1347,6 +1347,7 @@ static void applyRow(UIView *cell, UIView *page) {
     clearSurface(cell);
     UIView *row = SGRFindByIdentifier(cell, @"Components.UI.RetrievalRow*", &kRowKey);
     if (!row) {
+        SGRRemoveRowBackdrop(cell);
         forgetOrdinalCell(cell);
         SGRForgetBarsRow(cell, SGRBarsAlbum);
         SGRFieldForgetTrack(cell);
@@ -1358,6 +1359,7 @@ static void applyRow(UIView *cell, UIView *page) {
         clearSurface(v);
         if (v == cell) break;
     }
+    SGRApplyRowBackdrop(cell, row, SGRAlbumFieldColor(page));
 
     offerMotionRow((UICollectionViewCell *)cell, row, page);
     // Child layouts during this solve see restored badges, not a change to a settled row.
@@ -1514,6 +1516,7 @@ static void motionBatch(UICollectionView *list, NSInteger delta) {
     // A show's episodes use the same retrieval row, with a thumbnail in the album number column.
     if (page && ![SGRCreativeWorkURI(page) hasPrefix:@"spotify:show:"]) applyRow(cell, page);
     else {
+        SGRRemoveRowBackdrop(cell);
         forgetOrdinalCell(cell);
         SGRFieldForgetTrack(cell);
         SGRForgetBarsRow(cell, SGRBarsAlbum);
@@ -1529,6 +1532,7 @@ static void motionBatch(UICollectionView *list, NSInteger delta) {
 }
 - (void)prepareForReuse {
     UICollectionViewCell *cell = (UICollectionViewCell *)self;
+    SGRRemoveRowBackdrop(cell);
     forgetOrdinalCell(cell);
     SGRFieldForgetTrack(cell);
     BOOL barsSlot = ((SGROrdinal *)objc_getAssociatedObject(cell, &kOrdinal)).superview && (!sg_trackNumbers || SGRHasMountedBars(cell));

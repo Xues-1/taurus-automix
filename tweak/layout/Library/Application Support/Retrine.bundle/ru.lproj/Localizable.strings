@@ -3012,6 +3012,11 @@
 "settings.player.queue_devices.title" = "Очередь и устройства";
 "settings.player.queue_flip.title" = "Анимация переворота очереди";
 "settings.player.queue_history.title" = "Недавние песни в очереди";
+"settings.player.queue_swipe.title" = "Свайп в очереди";
+"settings.player.queue_swipe.subtitle" = "Свайпните вправо по треку в очереди, чтобы удалить его или добавить в очередь.";
+"settings.player.queue_swipe_action.title" = "Действие свайпа в очереди";
+"settings.player.queue_swipe_action.remove" = "Удалить из очереди";
+"settings.player.queue_swipe_action.add" = "Добавить в очередь";
 "settings.player.queue_style.music" = "Apple Music";
 "settings.player.queue_style.music_note" = "Очередь открывается внутри плеера под маленькой обложкой, а над ней находятся перемешивание, повтор, таймер сна и AutoMix, как в Apple Music. Потяните за значок справа, чтобы переместить песню. Нажмите кнопку ещё раз, чтобы вернуть обложку. AutoMix управляет общими переходами; микс для отдельного плейлиста остаётся в его меню ⋯.";
 "settings.player.queue_style.spotify" = "Spotify";
