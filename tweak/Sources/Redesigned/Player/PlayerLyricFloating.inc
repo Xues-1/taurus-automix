@@ -641,10 +641,12 @@ static UIControl *liveChaptersControlIn(UIView *host) {
     return (UIControl *)chaptersView;
 }
 
+__attribute__((unused))
 static UIControl *liveChaptersControl(void) {
     return liveChaptersControlIn(sg_host);
 }
 
+__attribute__((unused))
 static BOOL fireLiveChapters(void) {
     UIControl *chapters = liveChaptersControl();
     if (!chapters) {
