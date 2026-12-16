@@ -1,3 +1,4 @@
+/* Retrine's Spanish. Historical license and Pixie lookup keys remain stable. */
 "bulk.all_saved" = "Todas las canciones ya tienen una traducción guardada en este idioma.";
 "bulk.auth" = "El traductor rechazó el acceso. Comprueba tu clave de API o tu cuenta.";
 "bulk.busy" = "El servicio sigue ocupado. Inténtalo de nuevo más tarde.";
@@ -1463,9 +1464,12 @@
 "settings.lockscreen.star_switch.title" = "Cambiar con la estrella";
 "settings.lockscreen.translations.subtitle" = "Debajo de la línea, cuando la letra incluye una o la traducción automática genera una";
 "settings.lockscreen.translations.title" = "Traducciones";
+"settings.lossless.downloads.title" = "Lossless downloads";
 "settings.lossless.files.subtitle" = "Tus propios FLAC en lugar de la transmisión de Spotify";
 "settings.lossless.files.title" = "Archivos sin pérdida";
 "settings.lossless.footer" = "Coloca archivos FLAC o ALAC en Archivos › Spotify › Lossless. Un archivo suena cuando su título y duración coinciden con la canción y su audio coincide con lo que reproduce Spotify, unos 4 s después de empezar o avanzar. Spotify sigue transmitiendo su copia en la calidad más baja mientras la siguiente canción tenga archivo. Karaoke y velocidades distintas de 1x conservan el audio de Spotify. Se aplica tras reiniciar Spotify.";
+"settings.lossless.soulseek.signed_out" = "Not signed in";
+"settings.lossless.soulseek.title" = "Soulseek account";
 "settings.lyrics.accounts.header" = "Cuentas de fuentes";
 "settings.lyrics.ai.footer" = "Escribir pronunciación y Explicar referencias en el menú de letras usan Gemini, Claude o tu servicio de IA, con tu propia clave. Lo que generan se guarda para la canción.";
 "settings.lyrics.all_tracks.subtitle" = "Incluso donde Spotify no tiene";
@@ -3920,4 +3924,3 @@
 "settings.wireguard.unsupported_title" = "No compatible";
 "settings.wireguard.username" = "Nombre de usuario";
 "settings.wireguard.yes" = "sí";
-/* Retrine's Spanish. Historical license and Pixie lookup keys remain stable. */

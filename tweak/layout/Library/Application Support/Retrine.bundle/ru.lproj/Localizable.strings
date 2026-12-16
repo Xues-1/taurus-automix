@@ -1,3 +1,4 @@
+/* Retrine's Russian. Historical license and Pixie lookup keys remain stable. */
 "bulk.all_saved" = "У всех песен уже есть сохранённый перевод на этот язык.";
 "bulk.auth" = "Переводчик отклонил доступ. Проверьте API-ключ или аккаунт.";
 "bulk.busy" = "Сервис всё ещё перегружен. Попробуйте позже.";
@@ -1463,9 +1464,12 @@
 "settings.lockscreen.star_switch.title" = "Переключать звёздочкой";
 "settings.lockscreen.translations.subtitle" = "Под строкой, если у текста есть перевод или его сделал автоперевод";
 "settings.lockscreen.translations.title" = "Переводы";
+"settings.lossless.downloads.title" = "Lossless downloads";
 "settings.lossless.files.subtitle" = "Ваши собственные файлы FLAC вместо потока Spotify";
 "settings.lossless.files.title" = "Файлы Lossless";
 "settings.lossless.footer" = "Поместите файлы FLAC или ALAC в Файлы › Spotify › Lossless. Файл воспроизводится, если его название и длительность совпадают с песней, а звук совпадает со звуком Spotify, примерно через 4 с после начала или перемотки. Spotify всё равно подгружает свой поток в минимальном качестве, пока у следующей песни есть файл. Для караоке и скорости, отличной от 1×, остаётся звук Spotify. Применяется после перезапуска Spotify.";
+"settings.lossless.soulseek.signed_out" = "Not signed in";
+"settings.lossless.soulseek.title" = "Soulseek account";
 "settings.lyrics.accounts.header" = "Аккаунты источников";
 "settings.lyrics.ai.footer" = "Функции «Написать произношение» и «Пояснить отсылки» в меню текста используют Gemini, Claude или ваш ИИ-сервис с вашим ключом. Полученный результат сохраняется для песни.";
 "settings.lyrics.all_tracks.subtitle" = "Даже там, где у Spotify нет текста";
@@ -3920,4 +3924,3 @@
 "settings.wireguard.unsupported_title" = "Не поддерживается";
 "settings.wireguard.username" = "Имя пользователя";
 "settings.wireguard.yes" = "да";
-/* Retrine's Russian. Historical license and Pixie lookup keys remain stable. */

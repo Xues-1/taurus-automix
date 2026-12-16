@@ -1587,9 +1587,12 @@
 "settings.lockscreen.translations.subtitle" = "Under the line, when the lyrics have one or automatic translation makes one";
 "settings.lockscreen.translations.title" = "Translations";
 
+"settings.lossless.downloads.title" = "Lossless downloads";
 "settings.lossless.files.subtitle" = "Your own FLACs in place of Spotify's stream";
 "settings.lossless.files.title" = "Lossless files";
 "settings.lossless.footer" = "Put FLAC or ALAC files in Files › Spotify › Lossless. A file plays when its title and length match the song and its sound matches what Spotify plays, from about 4 s after the song starts or you seek. Spotify still streams its own copy, at its lowest quality while the next song has a file. Karaoke and speeds other than 1x keep Spotify's sound. Applies after you restart Spotify.";
+"settings.lossless.soulseek.signed_out" = "Not signed in";
+"settings.lossless.soulseek.title" = "Soulseek account";
 
 "settings.lyrics.accounts.header" = "Source accounts";
 "settings.lyrics.ai.footer" = "Write Pronunciation and Explain References in the lyrics' menu use Gemini, Claude or your AI service, on your own key. What they write is kept for the song.";

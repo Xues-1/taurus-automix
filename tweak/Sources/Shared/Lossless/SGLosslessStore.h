@@ -17,4 +17,17 @@ NSString *_Nullable SGLosslessStoreFile(NSString *uri, NSString *title, double d
 BOOL SGLosslessStoreHas(NSString *uri, NSString *title);
 // YES if the index already held the mapping or the atomic write succeeded.
 BOOL SGLosslessStoreRemember(NSString *uri, NSString *path);
+
+// What the Downloads page shows for a downloaded file, kept beside it (Documents/Lossless/.info.plist), by file name:
+// uri (the Spotify track it plays with), title, artist, album, duration, cover (a file name in the covers folder).
+// Any thread.
+NSDictionary *_Nullable SGLosslessStoreInfo(NSString *fileName);
+void SGLosslessStoreSetInfo(NSString *fileName, NSDictionary *info);
+// Where the covers of downloaded files are kept (Documents/Lossless/.covers), and the path of one by its file name.
+NSString *SGLosslessCoversDirectory(void);
+// A file is gone: forget its info, its cover and any track the index sends to it.
+void SGLosslessStoreForget(NSString *fileName);
+// A FLAC's own tags and picture, read from the file with no network: title, artist, album (each present only when
+// the file has it) and *cover, the front cover's bytes (JPEG or PNG) or nil. Any thread; nil when it is not a FLAC.
+NSDictionary<NSString *, NSString *> *_Nullable SGLosslessReadTags(NSString *path, NSData *_Nullable *_Nullable cover);
 NS_ASSUME_NONNULL_END

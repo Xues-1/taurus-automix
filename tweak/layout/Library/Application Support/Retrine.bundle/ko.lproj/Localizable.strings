@@ -1,3 +1,4 @@
+/* Retrine's Korean. Historical license and Pixie lookup keys remain stable. Follow existing terminology and tone. */
 "bulk.all_saved" = "모든 곡에 이 언어로 저장된 번역이 있어요.";
 "bulk.auth" = "번역 서비스에서 접근을 거부했어요. API 키나 계정을 확인하세요.";
 "bulk.busy" = "서비스 요청이 많아요. 잠시 후 다시 시도하세요.";
@@ -1463,9 +1464,12 @@
 "settings.lockscreen.star_switch.title" = "별로 전환";
 "settings.lockscreen.translations.subtitle" = "가사에 번역이 있거나 자동 번역이 만들면 줄 아래에 표시";
 "settings.lockscreen.translations.title" = "번역";
+"settings.lossless.downloads.title" = "Lossless downloads";
 "settings.lossless.files.subtitle" = "Spotify 스트림 대신 소장 중인 FLAC 재생";
 "settings.lossless.files.title" = "무손실 파일";
 "settings.lossless.footer" = "FLAC 또는 ALAC 파일을 파일 앱 › Spotify › Lossless에 넣으세요. 노래 제목과 길이가 일치하고 사운드가 Spotify에서 재생되는 내용과 일치하면 노래가 시작되거나 탐색한 지 약 4초 후부터 해당 파일이 재생됩니다. 다음 곡에 파일이 있는 동안에도 Spotify는 자체 음원을 최저 음질로 계속 스트리밍합니다. 노래방 및 1x 이외의 속도에서는 Spotify의 사운드가 유지됩니다. Spotify를 다시 시작한 후에 적용됩니다.";
+"settings.lossless.soulseek.signed_out" = "Not signed in";
+"settings.lossless.soulseek.title" = "Soulseek account";
 "settings.lyrics.accounts.header" = "가사 소스 계정";
 "settings.lyrics.ai.footer" = "가사 메뉴의 발음 쓰기와 맥락 설명은 본인의 키로 Gemini, Claude 또는 설정한 AI 서비스를 씁니다. 쓴 내용은 곡에 저장됩니다.";
 "settings.lyrics.all_tracks.subtitle" = "Spotify에서 제공하지 않는 트랙 포함";
@@ -3920,4 +3924,3 @@
 "settings.wireguard.unsupported_title" = "지원되지 않음";
 "settings.wireguard.username" = "사용자 이름";
 "settings.wireguard.yes" = "예";
-/* Retrine's Korean. Historical license and Pixie lookup keys remain stable. Follow existing terminology and tone. */

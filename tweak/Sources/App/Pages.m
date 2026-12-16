@@ -24,6 +24,8 @@
 #import "Native/Player/NowPlaying.h"
 #import "Shared/LiveActivity/LiveActivity.h"
 #import "Shared/Lossless/SGLossless.h"
+#import "Shared/Lossless/SLDownloadsPage.h"
+#import "Shared/Lossless/SLSoulseekAccountPage.h"
 #import "Shared/LocalFiles/LocalAudioImport.h"
 #import "Redesigned/Lyrics/LyricsText.h"
 #import "Redesigned/Lyrics/LyricsLook.h"
@@ -257,10 +259,15 @@ UIViewController *SGPlaybackSettingsPage(void) {
 
     SGModRow *local = named(SGPageRow(SGL(@"settings.localfiles.title", @"Local files"), ^UIViewController *{ return SGLocalFilesSettingsPage(); }), @"player.localfiles");
     local.value = ^NSString *{ return @(SGLocalAudioImportedNames(SGLocalAudioFolder(), NSUserDefaults.standardUserDefaults).count).stringValue; };
+    SGModRow *losslessDownloads = named(SGPageRow(SGL(@"settings.lossless.downloads.title", @"Lossless downloads"), ^UIViewController *{ return [SLDownloadsPage new]; }), @"player.losslessdownloads");
+    SGModRow *soulseek = named(SGPageRow(SGL(@"settings.lossless.soulseek.title", @"Soulseek account"), ^UIViewController *{ return [SLSoulseekAccountPage new]; }), @"player.soulseek");
+    soulseek.value = ^NSString *{ return SLSoulseekSavedUsername() ?: SGL(@"settings.lossless.soulseek.signed_out", @"Not signed in"); };
     return [[SGModPage alloc] initWithTitle:SGL(@"settings.playback.title", @"Playback & local files") intro:nil sections:@[
         SGPlaybackRulesSection(blocked, songs),
         SGNotedSection(SGL(@"settings.playback.local", @"Local audio & lossless"), @[
             SGOptionRow(SGL(@"settings.lossless.files.title", @"Lossless files"), SGL(@"settings.lossless.files.subtitle", @"Your own FLACs in place of Spotify's stream"), SGKeyLossless),
+            losslessDownloads,
+            soulseek,
             local,
         ], SGL(@"settings.lossless.footer", @"Put FLAC or ALAC files in Files › Spotify › Lossless. A file plays when its title and length match the song "
            @"and its sound matches what Spotify plays, from about 4 s after the song starts or you seek. Spotify still "

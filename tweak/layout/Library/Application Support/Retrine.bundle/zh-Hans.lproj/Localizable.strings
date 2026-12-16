@@ -1,3 +1,4 @@
+/* Retrine's Simplified Chinese. Historical license and Pixie lookup keys remain stable. */
 "bulk.all_saved" = "所有歌曲都已保存该语言的译文。";
 "bulk.auth" = "翻译服务拒绝访问，请检查 API 密钥或账户。";
 "bulk.busy" = "服务仍忙，请稍后再试。";
@@ -1463,9 +1464,12 @@
 "settings.lockscreen.star_switch.title" = "用星标切换";
 "settings.lockscreen.translations.subtitle" = "歌词本身有译文或自动翻译生成译文时，显示在歌词行下方";
 "settings.lockscreen.translations.title" = "译文";
+"settings.lossless.downloads.title" = "Lossless downloads";
 "settings.lossless.files.subtitle" = "用你自己的 FLAC 代替 Spotify 的流媒体音频";
 "settings.lossless.files.title" = "无损文件";
 "settings.lossless.footer" = "将 FLAC 或 ALAC 文件放入“文件” › Spotify › Lossless。当文件的标题和时长与歌曲匹配、且声音与 Spotify 播放的内容一致时，从歌曲开始或跳转约 4 秒后起会播放该文件。Spotify 仍会串流自己的副本，在下一首歌曲有文件时以最低质量播放。使用卡拉 OK 或非 1x 速度时保留 Spotify 的声音。重启 Spotify 后生效。";
+"settings.lossless.soulseek.signed_out" = "Not signed in";
+"settings.lossless.soulseek.title" = "Soulseek account";
 "settings.lyrics.accounts.header" = "来源账户";
 "settings.lyrics.ai.footer" = "歌词菜单中的“标注发音”和“解释引用内容”使用 Gemini、Claude 或你自己的 AI 服务，需使用你自己的密钥。生成的内容会为该歌曲保留。";
 "settings.lyrics.all_tracks.subtitle" = "即使 Spotify 本身没有歌词";
@@ -3920,4 +3924,3 @@
 "settings.wireguard.unsupported_title" = "不支持";
 "settings.wireguard.username" = "用户名";
 "settings.wireguard.yes" = "是";
-/* Retrine's Simplified Chinese. Historical license and Pixie lookup keys remain stable. */

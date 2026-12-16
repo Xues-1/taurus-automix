@@ -1,3 +1,4 @@
+/* Retrine's Vietnamese. Historical license and Pixie lookup keys remain stable. */
 "bulk.all_saved" = "Tất cả bài hát đã có bản dịch được lưu bằng ngôn ngữ này.";
 "bulk.auth" = "Dịch vụ dịch đã từ chối truy cập. Kiểm tra khóa API hoặc tài khoản của bạn.";
 "bulk.busy" = "Dịch vụ vẫn đang bận. Vui lòng thử lại sau.";
@@ -1463,9 +1464,12 @@
 "settings.lockscreen.star_switch.title" = "Chuyển bằng ngôi sao";
 "settings.lockscreen.translations.subtitle" = "Dưới dòng lời bài hát, khi lời có sẵn bản dịch hoặc được dịch tự động";
 "settings.lockscreen.translations.title" = "Bản dịch";
+"settings.lossless.downloads.title" = "Lossless downloads";
 "settings.lossless.files.subtitle" = "Dùng tệp FLAC của riêng bạn thay cho luồng phát của Spotify";
 "settings.lossless.files.title" = "Tệp Lossless";
 "settings.lossless.footer" = "Đặt tệp FLAC hoặc ALAC vào Tệp › Spotify › Lossless. Tệp sẽ phát khi tiêu đề và thời lượng khớp với bài hát và âm thanh trùng với bài Spotify đang phát, sau khoảng 4 giây kể từ khi bắt đầu hoặc tua. Spotify vẫn phát trực tuyến bản của mình ở chất lượng thấp nhất khi bài tiếp theo có tệp. Karaoke và tốc độ khác 1x vẫn giữ âm thanh của Spotify. Áp dụng sau khi khởi động lại Spotify.";
+"settings.lossless.soulseek.signed_out" = "Not signed in";
+"settings.lossless.soulseek.title" = "Soulseek account";
 "settings.lyrics.accounts.header" = "Tài khoản nguồn";
 "settings.lyrics.ai.footer" = "Viết phiên âm và Giải thích ngữ cảnh trong menu lời bài hát sử dụng Gemini, Claude hoặc dịch vụ AI của bạn bằng khóa riêng của bạn. Nội dung tạo ra được lưu lại cho bài hát đó.";
 "settings.lyrics.all_tracks.subtitle" = "Ngay cả khi Spotify không có lời";
@@ -3920,4 +3924,3 @@
 "settings.wireguard.unsupported_title" = "Không được hỗ trợ";
 "settings.wireguard.username" = "Tên người dùng";
 "settings.wireguard.yes" = "có";
-/* Retrine's Vietnamese. Historical license and Pixie lookup keys remain stable. */
