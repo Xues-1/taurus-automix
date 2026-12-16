@@ -246,15 +246,15 @@ static void analyzeTrackCached(NSString *uri, NSString *path, double *outBPM, do
         return;
     }
 
-    SGAutoMixLocalAnalysis *analysis = [SGAutoMixLocalAnalyzer analyzeFileAtPath:path referenceBPM:0.0];
-    if (analysis && analysis.valid) {
+    SGAutoMixLocalAnalysis analysis{};
+    if ([SGAutoMixLocalAnalyzer analyzeFileURL:[NSURL fileURLWithPath:path] referenceBPM:0.0 result:&analysis] && analysis.valid) {
         if (outBPM) *outBPM = analysis.bpm;
-        if (outOutroCueSec) *outOutroCueSec = analysis.recommendedOutroCueSec;
-        if (outIntroCueSec) *outIntroCueSec = analysis.recommendedIntroCueSec;
+        if (outOutroCueSec) *outOutroCueSec = analysis.recommendedMixOutSeconds;
+        if (outIntroCueSec) *outIntroCueSec = analysis.recommendedMixInSeconds;
         cache[key] = @{
             @"bpm": @(analysis.bpm),
-            @"outroCue": @(analysis.recommendedOutroCueSec),
-            @"introCue": @(analysis.recommendedIntroCueSec)
+            @"outroCue": @(analysis.recommendedMixOutSeconds),
+            @"introCue": @(analysis.recommendedMixInSeconds)
         };
         saveMIRCache(cache);
     }
