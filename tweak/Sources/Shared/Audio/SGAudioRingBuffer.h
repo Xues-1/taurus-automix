@@ -3,6 +3,10 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     uint64_t generation, track, sourceFrame;
     uint32_t format, frames;
@@ -16,3 +20,7 @@ bool SGAudioRingWrite(SGAudioRingBuffer *ring, SGAudioStamp stamp, const float *
 bool SGAudioRingRead(SGAudioRingBuffer *ring, SGAudioStamp *stamp, float *pcm);
 uint32_t SGAudioRingCount(const SGAudioRingBuffer *ring);
 bool SGAudioStampMatches(SGAudioStamp stamp, uint64_t generation, uint64_t track, uint32_t format);
+
+#ifdef __cplusplus
+}
+#endif

@@ -4,11 +4,9 @@
 #import "SGAutoMixLocalAnalyzer.h"
 #import "AutoMixPlayerBridge.h"
 #import "AutoMixTelemetry.h"
-extern "C" {
 #import "Shared/Audio/SGAudioPipeline.h"
 #import "Shared/Audio/SGAudioRingBuffer.h"
 #import "Shared/Sing/SGSingController.h"
-}
 #import "Core/SGLog.h"
 
 #import <AVFoundation/AVFoundation.h>

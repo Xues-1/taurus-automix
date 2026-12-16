@@ -3,6 +3,10 @@
 #import "SGAudioSourceQueue.h"
 #include <stdbool.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef enum {
     SGAudioStageSing,
     SGAudioStageSpeedPitch,
@@ -47,3 +51,7 @@ void SGAudioPipelineSetPullProcessor(SGAudioPullProcessor processor);
 void SGAudioPipelineSetPrePullProcessor(SGAudioPullProcessor processor);
 // Pulls/drains underlying source PCM without re-entering the pre-pull processor.
 OSStatus SGAudioPipelinePullUnderlying(UInt32 frames, AudioBufferList *data, const AudioTimeStamp *time);
+
+#ifdef __cplusplus
+}
+#endif
