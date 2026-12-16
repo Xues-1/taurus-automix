@@ -13,9 +13,9 @@ FOUNDATION_EXPORT void SGAutoMixDualDeckArm(NSString *fromURI,
 FOUNDATION_EXPORT void SGAutoMixDualDeckDisarm(void);
 FOUNDATION_EXPORT void SGAutoMixDualDeckAbortNow(void);
 FOUNDATION_EXPORT BOOL SGAutoMixDualDeckIsActive(void);
-FOUNDATION_EXPORT BOOL SGAutoMixDualDeckCurrentWindow(NSString * _Nullable * _Nullable outFromURI,
-                                                      NSString * _Nullable * _Nullable outToURI,
-                                                      double * _Nullable outStart,
-                                                      double * _Nullable outEnd,
-                                                      double * _Nullable inStart,
-                                                      double * _Nullable inEnd);
+FOUNDATION_EXPORT BOOL SGAutoMixDualDeckCurrentWindow(NSString **outFromURI,
+                                                      NSString **outToURI,
+                                                      double *outStart,
+                                                      double *outEnd,
+                                                      double *inStart,
+                                                      double *inEnd);
