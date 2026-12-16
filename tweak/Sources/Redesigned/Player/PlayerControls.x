@@ -430,6 +430,11 @@ static void seekTo(UISlider *slider, CGFloat share) {
         self.state = UIGestureRecognizerStateFailed;
         return;
     }
+    UIView *badge = SGAudioQualityShownBadge(unit);
+    if (badge && CGRectContainsPoint([badge convertRect:badge.bounds toView:unit], point)) {
+        self.state = UIGestureRecognizerStateFailed;
+        return;
+    }
     _start = point;
     _began = CACurrentMediaTime();
 }
@@ -454,6 +459,63 @@ static void seekTo(UISlider *slider, CGFloat share) {
 }
 @end
 
+static const CGFloat kTimesDrop = 7.3, kScrubTimeDrop = 3.0;
+static char kScrubColorKey;
+
+static UIColor *barFillTint(BOOL lit) {
+    return [UIColor colorWithWhite:1 alpha:lit ? 1.0 : (SGRIncreaseContrast() ? 0.85 : 0.60)];
+}
+
+static UIColor *barTrackTint(void) {
+    return [UIColor colorWithWhite:1 alpha:SGRIncreaseContrast() ? 0.35 : 0.20];
+}
+
+static CGAffineTransform timesDropTransform(BOOL scrubbing) {
+    return CGAffineTransformMakeTranslation(0, kTimesDrop + (scrubbing && !SGRReduceMotion() ? kScrubTimeDrop : 0));
+}
+
+static void brightenTimeLabel(UILabel *label, BOOL on, BOOL animated) {
+    if (![label isKindOfClass:UILabel.class]) return;
+    UIColor *kept = objc_getAssociatedObject(label, &kScrubColorKey);
+    UIColor *to = on ? SGRPrimary() : kept;
+    if (on && !kept && label.textColor) objc_setAssociatedObject(label, &kScrubColorKey, label.textColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!on) objc_setAssociatedObject(label, &kScrubColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!to || [label.textColor isEqual:to]) return;
+    if (!animated || !label.window) {
+        label.textColor = to;
+        return;
+    }
+    [UIView transitionWithView:label duration:on ? 0.2 : SGRCrossfade
+        options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
+        animations:^{ label.textColor = to; } completion:nil];
+}
+
+static UIView *durationHostForSlider(UISlider *slider) {
+    for (UIView *v = slider.superview; v; v = v.superview) {
+        if (SGRFindByIdentifier(v, @"now-playing-time-take-label-internal", &kTakeKey)) return v;
+    }
+    return nil;
+}
+
+static void updateTimesForSlider(UISlider *slider, BOOL scrubbing, BOOL animated) {
+    UIView *host = durationHostForSlider(slider);
+    if (!host) return;
+    UILabel *taken = (UILabel *)SGRFindByIdentifier(host, @"now-playing-time-take-label-internal", &kTakeKey);
+    UILabel *remaining = (UILabel *)SGRFindByIdentifier(host, @"now-playing-time-remaning-label-internal", &kRemainingKey);
+    CGAffineTransform t = timesDropTransform(scrubbing);
+    void (^apply)(void) = ^{
+        if ([taken isKindOfClass:UILabel.class]) taken.transform = t;
+        if ([remaining isKindOfClass:UILabel.class]) remaining.transform = t;
+    };
+    if (animated && host.window && !SGRReduceMotion()) {
+        [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:apply completion:nil];
+    } else {
+        apply();
+    }
+    if ([taken isKindOfClass:UILabel.class]) brightenTimeLabel(taken, scrubbing, animated);
+    if ([remaining isKindOfClass:UILabel.class]) brightenTimeLabel(remaining, scrubbing, animated);
+}
+
 static void watchSlider(UIView *host) {
     UISlider *slider = (UISlider *)SGRFindByIdentifier(host, @"SPTNowPlayingSliderV2", &kSliderKey);
     if (![slider isKindOfClass:UISlider.class]) return;
@@ -467,12 +529,12 @@ static void watchSlider(UIView *host) {
     }
     tap.slider = slider;
     // Music's look, asked from a pass outside the slider's own layout.
-    slider.minimumTrackTintColor = UIColor.whiteColor;
-    slider.maximumTrackTintColor = [UIColor colorWithWhite:1 alpha:0.24];
-    slider.thumbTintColor = UIColor.clearColor;
+    slider.minimumTrackTintColor = barFillTint(slider.isTracking);
+    slider.maximumTrackTintColor = barTrackTint();
+    slider.thumbTintColor = slider.isTracking ? UIColor.whiteColor : UIColor.clearColor;
 }
 
-// Music's scrubber: the volume row's numbers again — a 7pt capsule at rest, 18pt while held, white fill
+// Music's scrubber: the volume row's numbers again — a 7pt capsule at rest, 18pt while held, translucent white fill
 // over a dimmed capsule, and the thumb white while held, gone at rest. The tints are set from the watch
 // pass, the window attach and the tracking calls only: setting a slider tint inside its own layout lays
 // it out again and again, and the app hangs.
@@ -495,17 +557,18 @@ static const CGFloat kSeekTrackRest = 7, kSeekTrackHeld = 18;
 - (void)didMoveToWindow {
     %orig;
     UISlider *slider = (UISlider *)self;
-    slider.minimumTrackTintColor = UIColor.whiteColor;
-    slider.maximumTrackTintColor = [UIColor colorWithWhite:1 alpha:0.24];
+    slider.minimumTrackTintColor = barFillTint(slider.isTracking);
+    slider.maximumTrackTintColor = barTrackTint();
     slider.thumbTintColor = slider.isTracking ? UIColor.whiteColor : UIColor.clearColor;
 }
 - (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
     BOOL began = %orig;
     if (began) {
         UISlider *slider = (UISlider *)self;
-        slider.minimumTrackTintColor = UIColor.whiteColor;
-        slider.maximumTrackTintColor = [UIColor colorWithWhite:1 alpha:0.24];
+        slider.minimumTrackTintColor = barFillTint(YES);
+        slider.maximumTrackTintColor = barTrackTint();
         slider.thumbTintColor = UIColor.whiteColor;
+        updateTimesForSlider(slider, YES, YES);
         [slider setNeedsLayout];
     }
     return began;
@@ -513,13 +576,19 @@ static const CGFloat kSeekTrackRest = 7, kSeekTrackHeld = 18;
 - (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
     %orig;
     UISlider *slider = (UISlider *)self;
+    slider.minimumTrackTintColor = barFillTint(NO);
+    slider.maximumTrackTintColor = barTrackTint();
     slider.thumbTintColor = UIColor.clearColor;
+    updateTimesForSlider(slider, NO, YES);
     [slider setNeedsLayout];
 }
 - (void)cancelTrackingWithEvent:(UIEvent *)event {
     %orig;
     UISlider *slider = (UISlider *)self;
+    slider.minimumTrackTintColor = barFillTint(NO);
+    slider.maximumTrackTintColor = barTrackTint();
     slider.thumbTintColor = UIColor.clearColor;
+    updateTimesForSlider(slider, NO, YES);
     [slider setNeedsLayout];
 }
 %end
@@ -531,8 +600,13 @@ static const CGFloat kSeekTrackRest = 7, kSeekTrackHeld = 18;
     if (!host) return;
     watchSlider(host);
     UILabel *taken = monospaced(host, @"now-playing-time-take-label-internal", &kTakeKey);
-    monospaced(host, @"now-playing-time-remaning-label-internal", &kRemainingKey);
-    SGAudioQualityPlaceRedesignedBadge(host, 0);
+    UILabel *remaining = monospaced(host, @"now-playing-time-remaning-label-internal", &kRemainingKey);
+    UISlider *slider = (UISlider *)SGRFindByIdentifier(host, @"SPTNowPlayingSliderV2", &kSliderKey);
+    BOOL scrubbing = [slider isKindOfClass:UISlider.class] && slider.isTracking;
+    CGAffineTransform t = timesDropTransform(scrubbing);
+    if (taken && !CGAffineTransformEqualToTransform(taken.transform, t)) taken.transform = t;
+    if (remaining && !CGAffineTransformEqualToTransform(remaining.transform, t)) remaining.transform = t;
+    SGAudioQualityPlaceRedesignedBadge(host, kTimesDrop);
     // Whether Spotify's font has digits of one width shows in the descriptor's feature settings.
     if (!taken) return;
     static dispatch_once_t once;

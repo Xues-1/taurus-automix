@@ -14,7 +14,7 @@ BOOL SGAutoMixEnabled(void) {
 }
 
 BOOL SGAutoMixUsesBeatMatching(void) {
-    return SGInt(SGKeyAutoMixStyle, 0) == 0;
+    return YES;
 }
 
 BOOL SGAutoMixSmartShuffleEnabled(void) {

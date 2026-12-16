@@ -67,7 +67,9 @@ NSArray<NSString *> *SGRPlayerBackgroundNames(void) {
 
 void SGRPlayerApplyBackgroundToField(SGRArtworkField *field, SGRPlayerBackgroundKind kind) {
     if (!field) return;
-    if (kind == SGRPlayerBackgroundAnimated) kind = SGRPlayerAnimatedFallback();
+    if (kind == SGRPlayerBackgroundAnimated) {
+        kind = SGRPlayerStillOn() ? SGRPlayerBackgroundFluid : SGRPlayerAnimatedFallback();
+    }
     BOOL fluid = kind == SGRPlayerBackgroundFluid
         || kind == SGRPlayerBackgroundVisualiser;
     field.flows = kind == SGRPlayerBackgroundColours;

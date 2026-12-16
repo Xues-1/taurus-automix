@@ -6,6 +6,7 @@
 // The field behind the player.
 #define SGRKeyPlayerBackground @"spotifyglass.redesign.player.background"
 #define SGRKeyPlayerAnimatedFallback @"spotifyglass.redesign.player.animatedFallback"
+#define SGRKeyPlayerAnimatedStill @"spotifyglass.redesign.player.animatedStill"
 typedef NS_ENUM(NSInteger, SGRPlayerBackgroundKind) {
     SGRPlayerBackgroundStill,
     SGRPlayerBackgroundColours,
@@ -108,6 +109,8 @@ void SGRPlayerMotionSetLyricsBlurEnabled(BOOL enabled);
 void SGRPlayerMotionFieldLaidOut(void);
 void SGRPlayerMotionCoverLaidOut(void);
 BOOL SGRPlayerMotionShowing(void);
+BOOL SGRPlayerStillOn(void);
+void SGRPlayerStillChanged(void);
 UIView *SGRPlayerMotionPreview(void (^arrived)(void));
 CGFloat SGRPlayerClipDim(CGFloat luminance, BOOL contrast, BOOL lyrics);
 

@@ -55,6 +55,8 @@ static void refreshLyricsBlurForTrack(NSString *track);
 static const CGFloat kFootFrom = 0.9;
 // The share of the poster's height, at its bottom, drawn on down as the foot (one pixel row at least).
 static const CGFloat kFootRows = 0.01;
+// Minimum aspect ratio and pixel width for full-screen blended static covers when a track has no clip.
+static const CGFloat kStillLeastAspect = 4.0 / 3, kStillLeastPixels = 300;
 // A clip this much taller than wide is a Canvas, drawn to the window's full height.
 static const CGFloat kCanvasAspect = 1.5;
 // The blur starts at the seam, or this share of the screen down where that is higher, so it is under the
@@ -139,6 +141,7 @@ static CGFloat brightEnd(NSData *luminances) {
 // Runs when the clip has drawn nothing kGiveUp seconds after it was first on screen in front.
 @property (nonatomic, copy) void (^gaveUp)(void);
 - (void)playFile:(NSURL *)file poster:(UIImage *)poster;
+- (void)showStill:(UIImage *)cover;
 - (void)appear:(BOOL)animated then:(void (^)(void))done;
 - (void)setBlurred:(BOOL)blurred animated:(BOOL)animated;
 @end
@@ -299,15 +302,41 @@ static UIViewPropertyAnimator *setBlurIntensity(UIVisualEffectView *view, UIView
     [CATransaction commit];
 }
 
-- (void)playFile:(NSURL *)file poster:(UIImage *)poster {
-    _aspect = poster.size.height / poster.size.width;
-    // A blurred copy of the poster's last rows carries the clip's color below its edge without streaking.
+- (void)applyPosterFoot:(UIImage *)poster {
     CGFloat rows = MAX(kFootRows, 1 / MAX(1, poster.size.height * poster.scale));
     CGImageRef foot = blurredFoot(poster.CGImage);
     _foot.contents = foot ? (__bridge id)foot : (__bridge id)poster.CGImage;
     if (foot) CGImageRelease(foot);
     _still.contents = (__bridge id)poster.CGImage;
     _foot.contentsRect = CGRectMake(0, 1 - rows, 1, rows);
+}
+
+- (void)measurePoster:(UIImage *)poster {
+    _luminances = [NSMutableData data];
+    addLuminances(poster.CGImage, _luminances);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [self updateDim];
+    [CATransaction commit];
+}
+
+- (void)showStill:(UIImage *)cover {
+    [_player pause];
+    [_looper disableLooping];
+    _clip.player = nil;
+    _player = nil;
+    _looper = nil;
+    CGFloat width = MAX(1, cover.size.width);
+    _aspect = MAX(cover.size.height / width, kStillLeastAspect);
+    [self applyPosterFoot:cover];
+    [self setNeedsLayout];
+    [self measurePoster:cover];
+}
+
+- (void)playFile:(NSURL *)file poster:(UIImage *)poster {
+    _aspect = poster.size.height / poster.size.width;
+    // A blurred copy of the poster's last rows carries the clip's color below its edge without streaking.
+    [self applyPosterFoot:poster];
     _player = [AVQueuePlayer new];
     _player.muted = YES;
     _player.preventsDisplaySleepDuringVideoPlayback = NO;
@@ -320,12 +349,7 @@ static UIViewPropertyAnimator *setBlurIntensity(UIVisualEffectView *view, UIView
 
 // The poster now, so the clip comes in already dimmed, and two later frames as they are read.
 - (void)measure:(NSURL *)file poster:(UIImage *)poster {
-    _luminances = [NSMutableData data];
-    addLuminances(poster.CGImage, _luminances);
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    [self updateDim];
-    [CATransaction commit];
+    [self measurePoster:poster];
     AVAssetImageGenerator *generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:[AVURLAsset assetWithURL:file]];
     generator.appliesPreferredTrackTransform = YES;
     generator.maximumSize = CGSizeMake(64, 64);
@@ -471,7 +495,9 @@ static UIViewPropertyAnimator *setBlurIntensity(UIVisualEffectView *view, UIView
 
 static SGRPlayerMotionView *sg_motion;
 static NSString *sg_track;   // the track playing
-static NSString *sg_shown;   // the track sg_motion is the clip of
+static NSString *sg_shown;   // the track sg_motion is the clip or still of
+static NSString *sg_noClip;  // the track confirmed to have no animated clip (or clip failed)
+static NSString *sg_stillOf; // artwork identity currently displayed as full-screen still
 static NSUInteger sg_begun;   // counts the walks begun, so a poster read for an earlier one is dropped
 // The clip sg_motion plays and its poster, for the Player page's showcase (SGRPlayerMotionPreview).
 static NSURL *sg_motionFile;
@@ -725,6 +751,7 @@ static void clear(BOOL animated) {
     SGRPlayerMotionView *old = sg_motion;
     sg_motion = nil;
     sg_shown = nil;
+    sg_stillOf = nil;
     sg_motionFile = nil;
     sg_motionPoster = nil;
     // Uncovered before the clip starts to fade, so the field is there under it.
@@ -738,12 +765,79 @@ static void clear(BOOL animated) {
     else [old removeFromSuperview];
 }
 
+static BOOL animatedBackground(void) {
+    return SGRPlayerBackground() == SGRPlayerBackgroundAnimated && !videoShowing();
+}
+
+static BOOL stillWanted(void) {
+    return animatedBackground() && SGRPlayerStillOn();
+}
+
+BOOL SGRPlayerStillOn(void) {
+    return SGFlag(SGRKeyPlayerAnimatedStill, YES);
+}
+
+static BOOL showStill(void) {
+    NSString *uri = nil, *identity = nil;
+    UIImage *picture = SGRNowPlayingArtwork(&uri, &identity);
+    BOOL showing = sg_stillOf && [sg_shown isEqualToString:sg_track];
+    BOOL artworkValid = sg_track.length && [uri isEqualToString:sg_track] && picture.CGImage &&
+        picture.size.width * picture.scale >= kStillLeastPixels;
+    BOOL eligible = showing || [sg_noClip isEqualToString:sg_track] || !motionAllowed();
+    if (!stillWanted() || !artworkValid || !eligible) {
+        if (sg_stillOf && (!stillWanted() || (showing && !artworkValid))) clear(NO);
+        return NO;
+    }
+    if (showing) {
+        if (![identity isEqualToString:sg_stillOf]) {
+            [sg_motion showStill:picture];
+            sg_stillOf = identity;
+        }
+        return YES;
+    }
+    NSString *track = sg_track;
+    clear(YES);
+    sg_motion = [[SGRPlayerMotionView alloc] initWithFrame:CGRectZero];
+    sg_shown = track;
+    sg_stillOf = identity;
+    SGRPlayerMotionView *motion = sg_motion;
+    [motion showStill:picture];
+    SGRPlayerVisualiserUpdate();
+    SGRPlayerLyricClipChanged();
+    layOut();
+    holdField();
+    BOOL blurLyrics = SGRPlayerPageOpen() && lyricsBlurEnabledForTrack(track);
+    [motion setBlurred:blurLyrics animated:NO];
+    BOOL animated = seen(motion);
+    [motion appear:animated then:^{
+        if (sg_motion == motion) cover(YES);
+    }];
+    setCoverShown(NO, animated);
+    SGLog(@"redesign player: no clip for %@, its cover as the still, %.0f px wide", track, picture.size.width * picture.scale);
+    return YES;
+}
+
+void SGRPlayerStillChanged(void) {
+    SGRArtworkField *field = SGRPlayerField();
+    SGRPlayerApplyBackgroundToField(field, SGRPlayerBackground());
+    [field refreshStyleAnimated:YES];
+    if (SGRPlayerStillOn()) {
+        showStill();
+    } else if (sg_stillOf) {
+        clear(YES);
+    }
+    holdField();
+    SGRPlayerVisualiserUpdate();
+    updateCoverVisibility(YES);
+}
+
 static void show(NSString *track, NSURL *file) {
     if (!file || ![track isEqualToString:sg_track]) return;
     NSUInteger begun = sg_begun;
     SGMotionPoster(file, ^(UIImage *poster) {
         // A walk begun while the poster was read (switched off, Spotify's video) has the say.
         if (!poster || poster.size.width <= 0 || begun != sg_begun) return;
+        sg_noClip = nil;
         clear(YES);
         sg_motion = [[SGRPlayerMotionView alloc] initWithFrame:CGRectZero];
         sg_shown = track;
@@ -751,7 +845,10 @@ static void show(NSString *track, NSURL *file) {
         motion.gaveUp = ^{
             if (sg_motion != motion) return;
             SGLog(@"redesign player: animated artwork %@ drew nothing in %.0f s, given up", file.lastPathComponent, kGiveUp);
-            clear(YES);
+            sg_noClip = track;
+            holdField();
+            if (!showStill()) clear(YES);
+            SGRPlayerVisualiserUpdate();
         };
         [sg_motion playFile:file poster:poster];
         sg_motionFile = file;
@@ -808,8 +905,19 @@ static BOOL beginTrack(NSString *track) {
     SGRPlayerVisualiserUpdate();
     refreshLyricsBlurForTrack(track);
     // Read on every track, since the ⋯ menu switches it.
-    BOOL wanted = SGRPlayerBackground() == SGRPlayerBackgroundAnimated && !videoShowing() && motionAllowed();
-    if (wanted && [track isEqualToString:sg_shown]) return YES;
+    BOOL wanted = animatedBackground() && motionAllowed();
+    if (wanted && [track isEqualToString:sg_shown]) {
+        if (sg_stillOf) showStill();
+        return YES;
+    }
+    if (!wanted && stillWanted()) {
+        if (![track isEqualToString:sg_shown] || !sg_stillOf) {
+            if (!showStill()) clear(YES);
+        } else {
+            showStill();
+        }
+        return NO;
+    }
     if (!wanted || !seen(sg_motion)) {
         clear(YES);
         return wanted;
@@ -902,8 +1010,18 @@ void SGRPlayerMenuSetBackground(SGRPlayerBackgroundKind kind) {
     sg_follower = [[SGMotionFollower alloc] initWithBegin:^BOOL(NSString *uri, SPTPlayerState *state) {
         return beginTrack(uri);
     } found:^(NSString *uri, NSURL *file) {
-        if (file) show(uri, file);
-        else clear(YES);
+        if (file) {
+            sg_noClip = nil;
+            show(uri, file);
+        } else {
+            sg_noClip = uri;
+            holdField();
+            if (!showStill()) clear(YES);
+            SGRPlayerVisualiserUpdate();
+        }
+    }];
+    [NSNotificationCenter.defaultCenter addObserverForName:SGRNowPlayingArtworkDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        if (stillWanted() && (!sg_motion || sg_stillOf)) showStill();
     }];
     %init(SGRVideoSurfaces);
 }

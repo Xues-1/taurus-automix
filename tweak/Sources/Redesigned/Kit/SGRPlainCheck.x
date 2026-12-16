@@ -31,7 +31,7 @@ SGRSavedMark SGRSavedMarkChosen(void) {
 SGRPlayerAddStyle SGRPlayerAddStyleChosen(void) {
     static SGRPlayerAddStyle style;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ style = SGRPlayerAddStyleFrom(SGInt(SGRKeyPlayerAddStyle, -1), SGHidden(SGRKeyPlayerStarAdd)); });
+    dispatch_once(&once, ^{ style = SGRPlayerAddStyleFrom(SGInt(SGRKeyPlayerAddStyle, -1), SGFlag(SGRKeyPlayerStarAdd, YES)); });
     return style;
 }
 

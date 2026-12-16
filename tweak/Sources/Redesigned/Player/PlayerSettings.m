@@ -388,19 +388,28 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     };
     BOOL (^stillOrFill)(void) = ^BOOL {
         SGRPlayerBackgroundKind kind = SGRPlayerBackground();
-        if (kind == SGRPlayerBackgroundAnimated) kind = SGRPlayerAnimatedFallback();
+        if (kind == SGRPlayerBackgroundAnimated) kind = SGRPlayerStillOn() ? SGRPlayerBackgroundFluid : SGRPlayerAnimatedFallback();
         return kind == SGRPlayerBackgroundStill || kind == SGRPlayerBackgroundFill;
     };
     BOOL (^fluidBackdrop)(void) = ^BOOL {
         SGRPlayerBackgroundKind kind = SGRPlayerBackground();
-        if (kind == SGRPlayerBackgroundAnimated) kind = SGRPlayerAnimatedFallback();
+        if (kind == SGRPlayerBackgroundAnimated) kind = SGRPlayerStillOn() ? SGRPlayerBackgroundFluid : SGRPlayerAnimatedFallback();
         return kind == SGRPlayerBackgroundFluid || kind == SGRPlayerBackgroundVisualiser;
     };
+    SGModRow *stillCover = SGBlockSwitchRow(@"Full-screen cover", @"Blend static album art edge-to-edge when no animated clip is available",
+                                            ^BOOL { return SGRPlayerStillOn(); },
+                                            ^(BOOL on) {
+                                                SGSetEnabled(SGRKeyPlayerAnimatedStill, on);
+                                                SGRPlayerStillChanged();
+                                                [weakShowcase reloadBackgroundAnimated:YES];
+                                                [weakPage.tableView reloadData];
+                                            });
+    stillCover.visible = lowData.visible;
     SGModRow *animatedFallback = SGChoiceRow(@"Animated fallback",
                                                @"Background shown when Canvas is unavailable or cannot play",
                                                SGRKeyPlayerAnimatedFallback,
                                                @[@"Still", @"Colors", @"Fluid", @"Visualiser", @"Fill"], 4);
-    animatedFallback.visible = lowData.visible;
+    animatedFallback.visible = ^BOOL { return lowData.visible() && !SGRPlayerStillOn(); };
     animatedFallback.chosen = ^(NSInteger index) {
         (void)index;
         SGRArtworkField *field = SGRPlayerField();
@@ -473,7 +482,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     NSMutableArray<SGModSection *> *sections = [NSMutableArray arrayWithObjects:
         SGNotedSection(@"This song", @[lyricsBlur, lyricsSource],
                        @"Lyrics blur and source are remembered separately for each song."),
-        SGSection(nil, @[animatedFallback, sources, lowData]),
+        SGSection(nil, @[stillCover, animatedFallback, sources, lowData]),
         SGNotedSection(nil, fluid, @"Brightness above 100% can make white text harder to read. A paused song holds the "
                     @"background still. Animated and Visualiser use these where they show Fluid."),
         SGNotedSection(@"Background opacity", blur, @"Lower opacity makes each background layer more transparent. "
@@ -503,6 +512,8 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                                             SGSetEnabled(SGRKeyPlayerLitDevice, on);
                                             SGRPlayerLookChanged();
                                         }),
+                       SGChoiceRow(@"Add button", @"Favorite button beside the song title (restart Spotify)", SGRKeyPlayerAddStyle,
+                                   @[@"Off", @"Star", @"Spotify", @"Heart"], SGRPlayerAddStyleStar),
                        SGSwitchRow(@"Rolling time digits", @"The digits that change under the progress bar roll into place.",
                                    SGRKeyPlayerRollingDigits),
                        SGBlockSwitchRow(@"Audio quality", @"Show the streaming quality badge between the times",
