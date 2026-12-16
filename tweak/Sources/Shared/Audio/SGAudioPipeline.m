@@ -73,5 +73,5 @@ void SGAudioPipelineRunAutoMixOutput(AudioUnitRenderActionFlags *flags, const Au
                                      UInt32 bus, UInt32 frames, AudioBufferList *data) {
     const SGAudioProcessor *proc = atomic_load_explicit(&sg_autoMixProcessor, memory_order_relaxed);
     if (!proc || !proc->output) return;
-    proc->output(NULL, flags, timestamp, bus, frames, data);
+    proc->output((void *)proc, flags, timestamp, bus, frames, data);
 }
