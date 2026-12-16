@@ -503,7 +503,7 @@ void SGAutoMixDualDeckSetupObservers(void) {
                                                     object:nil
                                                      queue:NSOperationQueue.mainQueue
                                                 usingBlock:^(__unused NSNotification *note) {
-        if (SGSingOn()) {
+        if (SGAutoMixSingIsOn()) {
             SGAutoMixDualDeckAbortNow();
         }
     }];

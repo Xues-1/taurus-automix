@@ -15,6 +15,10 @@
 #import <objc/message.h>
 #include <math.h>
 
+BOOL SGAutoMixSingIsOn(void) {
+    return SGSingOn();
+}
+
 static id sg_preferences;
 static id sg_state;
 static __weak id sg_player;
