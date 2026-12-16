@@ -2,8 +2,11 @@
 #import "AutoMix.h"
 
 static NSUInteger sg_serverAutoMixCount = 0;
+static NSUInteger sg_dualDeckCount = 0;
+static NSUInteger sg_dualDeckLockCount = 0;
 static NSUInteger sg_echoOutCount = 0;
 static NSUInteger sg_barFadeCount = 0;
+static float sg_lastDualDeckNCC = 0.0f;
 static NSString *sg_shortShuffleStatus = @"Not run yet";
 static NSString *sg_fullShuffleStatus = @"Not run yet";
 static NSString *sg_sourceBreakdown = nil;
@@ -27,6 +30,13 @@ void SGAutoMixTelemetryRecordTransition(BOOL usedServerPlan, BOOL usedEchoOut) {
     [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixStatusDidChangeNotification object:nil];
 }
 
+void SGAutoMixTelemetryRecordDualDeckTransition(BOOL lockedHandover, float ncc) {
+    sg_dualDeckCount++;
+    if (lockedHandover) sg_dualDeckLockCount++;
+    sg_lastDualDeckNCC = ncc;
+    [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixStatusDidChangeNotification object:nil];
+}
+
 void SGAutoMixTelemetryRecordShuffle(SGAutoMixEngineResult *result, BOOL applied, NSString *applyReason) {
     if (!result) return;
     sg_sourceBreakdown = result.sourceBreakdown;
@@ -45,12 +55,13 @@ void SGAutoMixTelemetryRecordShuffle(SGAutoMixEngineResult *result, BOOL applied
 }
 
 NSString *SGAutoMixTelemetrySummary(void) {
-    NSUInteger smart = sg_serverAutoMixCount + sg_echoOutCount;
+    NSUInteger smart = sg_serverAutoMixCount + sg_dualDeckCount + sg_echoOutCount;
     NSUInteger total = smart + sg_barFadeCount;
     if (total == 0) return @"None yet";
     double pct = (double)(smart + sg_barFadeCount) * 100.0 / (double)total;
-    return [NSString stringWithFormat:@"%.0f%% (%lu server · %lu fade · %lu echo)",
-            pct, (unsigned long)sg_serverAutoMixCount, (unsigned long)sg_barFadeCount, (unsigned long)sg_echoOutCount];
+    return [NSString stringWithFormat:@"%.0f%% (%lu T1 · %lu T2 · %lu fade · %lu echo)",
+            pct, (unsigned long)sg_serverAutoMixCount, (unsigned long)sg_dualDeckCount,
+            (unsigned long)sg_barFadeCount, (unsigned long)sg_echoOutCount];
 }
 
 NSString *SGAutoMixTelemetryShuffleStatus(void) {
@@ -60,8 +71,11 @@ NSString *SGAutoMixTelemetryShuffleStatus(void) {
 NSString *SGAutoMixTelemetryDetailsBlock(void) {
     NSMutableArray *lines = [NSMutableArray array];
     [lines addObject:@"\nSmart AutoMix Engine:"];
-    [lines addObject:[NSString stringWithFormat:@"Transitions: %lu Tier1 · %lu Tier3A · %lu Tier3B",
+    [lines addObject:[NSString stringWithFormat:@"Transitions: %lu Tier1 · %lu Tier2 (%lu locked, NCC %.2f) · %lu Tier3A · %lu Tier3B",
                       (unsigned long)sg_serverAutoMixCount,
+                      (unsigned long)sg_dualDeckCount,
+                      (unsigned long)sg_dualDeckLockCount,
+                      sg_lastDualDeckNCC,
                       (unsigned long)sg_barFadeCount,
                       (unsigned long)sg_echoOutCount]];
     [lines addObject:[NSString stringWithFormat:@"Queue optimizer: %@", sg_fullShuffleStatus]];

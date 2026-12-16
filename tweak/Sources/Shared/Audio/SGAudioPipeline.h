@@ -42,3 +42,8 @@ bool SGAudioPipelineSourceProcessorAttached(void *context); // lock-free control
 // A pull processor either handles the buffer (including an error) or leaves source unconsumed.
 typedef bool (*SGAudioPullProcessor)(UInt32 frames, AudioBufferList *data, OSStatus *status);
 void SGAudioPipelineSetPullProcessor(SGAudioPullProcessor processor);
+// Pre-pull processor runs inside SGAudioPipelinePull() BEFORE SpeedPitch (pullProcessor) and Effects.
+// When NULL (default / inactive), overhead is a single relaxed atomic load and 100% bit-exact passthrough.
+void SGAudioPipelineSetPrePullProcessor(SGAudioPullProcessor processor);
+// Pulls/drains underlying source PCM without re-entering the pre-pull processor.
+OSStatus SGAudioPipelinePullUnderlying(UInt32 frames, AudioBufferList *data, const AudioTimeStamp *time);

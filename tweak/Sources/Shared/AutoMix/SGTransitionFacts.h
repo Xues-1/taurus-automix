@@ -7,6 +7,7 @@ typedef NS_ENUM(NSInteger, SGTransitionKind) {
     SGTransitionKindCrossfade,
     SGTransitionKindSpotifyAutomix,
     SGTransitionKindEchoOut,
+    SGTransitionKindDualDeck,
 };
 
 @interface SGTransitionFacts : NSObject

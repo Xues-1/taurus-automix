@@ -58,6 +58,9 @@ UIViewController *SGAutoMixSettingsPage(void) {
     SGModRow *echoOut = SGSwitchRow(@"Clash echo-out", @"1/2-beat Track A echo tail into dry Track B on incompatible pairs", SGKeyAutoMixEchoOut);
     echoOut.waitsOn = SGKeyAutoMix;
     echoOut.changed = ^(BOOL on) { SGAutoMixSettingsChanged(); };
+    SGModRow *dualDeck = SGSwitchRow(@"On-device dual-deck mix", @"Beat-matched isolator & bass swap for Lossless tracks", SGKeyAutoMixDualDeck);
+    dualDeck.waitsOn = SGKeyAutoMix;
+    dualDeck.changed = ^(BOOL on) { SGAutoMixSettingsChanged(); };
     SGModRow *optimize = SGActionRow(@"Optimize current queue", @"Score upcoming tracks and reorder the active queue", ^{
         SGAutoMixTriggerSmartShuffle(YES);
     });
@@ -112,7 +115,7 @@ UIViewController *SGAutoMixSettingsPage(void) {
     return [[SGModPage alloc] initWithTitle:@"AutoMix"
         intro:@"Restart Spotify after enabling AutoMix, then start playback from a playlist or album. Start playback again after changing the context options."
         sections:@[
-            SGSection(nil, @[enabled, style, length, smartShuffle, preserveQueue, echoOut]),
+            SGSection(nil, @[enabled, style, length, smartShuffle, preserveQueue, dualDeck, echoOut]),
             SGSection(@"In the player", @[showProgress, showQueue]),
             SGNotedSection(@"Apply to", @[
                 contextRow(@"Playlists", SGKeyAutoMixPlaylists), contextRow(@"Albums", SGKeyAutoMixAlbums),

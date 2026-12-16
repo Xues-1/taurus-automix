@@ -211,5 +211,58 @@ void SGAutoMixPlayerBridgeApplyQueue(NSArray *reorderedFutureTracks, id queueObj
     else dispatch_async(dispatch_get_main_queue(), run);
 }
 
+void SGAutoMixPlayerBridgeSkipAndSeek(double targetSeconds, void (^completion)(BOOL ok)) {
+    void (^done)(BOOL) = ^(BOOL ok) {
+        if (!completion) return;
+        if (NSThread.isMainThread) completion(ok);
+        else dispatch_async(dispatch_get_main_queue(), ^{ completion(ok); });
+    };
+
+    dispatch_block_t run = ^{
+        id player = SGAutoMixPlayerBridgeActivePlayer();
+        if (!player) {
+            done(NO);
+            return;
+        }
+        SEL skipSel = NSSelectorFromString(@"skipToNextTrack");
+        SEL skipOptsSel = NSSelectorFromString(@"skipToNextTrackWithOptions:");
+        BOOL skipped = NO;
+        @try {
+            if ([player respondsToSelector:skipSel]) {
+                ((void (*)(id, SEL))objc_msgSend)(player, skipSel);
+                skipped = YES;
+            } else if ([player respondsToSelector:skipOptsSel]) {
+                ((id (*)(id, SEL, id))objc_msgSend)(player, skipOptsSel, nil);
+                skipped = YES;
+            }
+        } @catch (NSException *exception) {
+            SGLog(@"automix: skipToNextTrack failed: %@", exception.reason);
+        }
+        if (!skipped) {
+            done(NO);
+            return;
+        }
+        if (targetSeconds > 0.05) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(80 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                id active = SGAutoMixPlayerBridgeActivePlayer() ?: player;
+                SEL seekSel = NSSelectorFromString(@"seekTo:");
+                if ([active respondsToSelector:seekSel]) {
+                    @try {
+                        ((id (*)(id, SEL, double))objc_msgSend)(active, seekSel, targetSeconds);
+                    } @catch (NSException *exception) {
+                        SGLog(@"automix: seekTo after skip failed: %@", exception.reason);
+                    }
+                }
+                done(YES);
+            });
+        } else {
+            done(YES);
+        }
+    };
+
+    if (NSThread.isMainThread) run();
+    else dispatch_async(dispatch_get_main_queue(), run);
+}
+
 @implementation SGAutoMixPlayerBridge
 @end

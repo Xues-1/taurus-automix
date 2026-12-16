@@ -8,6 +8,7 @@
 
 static _Atomic(const SGAudioProcessor *) processors[SGAudioStageCount];
 static _Atomic(SGAudioPullProcessor) pullProcessor;
+static _Atomic(SGAudioPullProcessor) prePullProcessor;
 static SGAudioSourceProcessor sourceProcessor; // protected by gate
 static void *sourceContext;
 static _Atomic(void *) attachedSourceContext;
@@ -57,6 +58,7 @@ bool SGAudioPipelineAvailable(void) { return atomic_load(&available); }
 bool SGAudioPipelineTapped(void) { return atomic_load(&sourceUnit) != NULL; }
 UInt32 SGAudioPipelineMaximumFrames(void) { return atomic_load(&maximumFrames); }
 void SGAudioPipelineSetPullProcessor(SGAudioPullProcessor processor) { atomic_store(&pullProcessor, processor); }
+void SGAudioPipelineSetPrePullProcessor(SGAudioPullProcessor processor) { atomic_store_explicit(&prePullProcessor, processor, memory_order_release); }
 bool SGAudioPipelineSetSourceProcessor(SGAudioSourceProcessor processor, void *context) {
     if (inRender) return false;
     beginChange();
@@ -122,10 +124,19 @@ bool SGAudioPipelineSourceCanReadAhead(void) {
     return supported;
 }
 
-OSStatus SGAudioPipelinePull(UInt32 frames, AudioBufferList *data, const AudioTimeStamp *outputTime) {
+OSStatus SGAudioPipelinePullUnderlying(UInt32 frames, AudioBufferList *data, const AudioTimeStamp *outputTime) {
     if (!pulling) return kAudioUnitErr_NoConnection;
     if (sourceProcessor) return sourceProcessor(sourceContext, frames, data, outputTime);
     return SGAudioPipelinePullOriginal(frames, data, outputTime);
+}
+OSStatus SGAudioPipelinePull(UInt32 frames, AudioBufferList *data, const AudioTimeStamp *outputTime) {
+    if (!pulling) return kAudioUnitErr_NoConnection;
+    SGAudioPullProcessor pre = atomic_load_explicit(&prePullProcessor, memory_order_relaxed);
+    if (pre) {
+        OSStatus status = noErr;
+        if (pre(frames, data, &status)) return status;
+    }
+    return SGAudioPipelinePullUnderlying(frames, data, outputTime);
 }
 OSStatus SGAudioPipelinePullOriginal(UInt32 frames, AudioBufferList *data, const AudioTimeStamp *outputTime) {
     return SGAudioPipelinePullOriginalAvailable(frames, data, outputTime, NULL);

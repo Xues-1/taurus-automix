@@ -276,60 +276,50 @@ void SGAutoMixIsolator3Band::processBlock(const float *inL, const float *inR,
                                           float *midL, float *midR,
                                           float *highL, float *highR,
                                           size_t frames) {
-    if (frames == 0) return;
-    if (sampleRate_ <= 0.0) {
-        configure(44100.0, frames);
-    }
-    if (frames > impl_->midHighBufL.size()) {
-        impl_->midHighBufL.resize(frames);
-        impl_->midHighBufR.resize(frames);
-    }
+    if (frames == 0 || sampleRate_ <= 0.0 || impl_->midHighBufL.empty()) return;
 
-    float *mhL = impl_->midHighBufL.data();
-    float *mhR = impl_->midHighBufR.data();
+    const size_t cap = impl_->midHighBufL.size();
+    for (size_t offset = 0; offset < frames; offset += cap) {
+        const size_t chunk = std::min(cap, frames - offset);
+        float *mhL = impl_->midHighBufL.data();
+        float *mhR = impl_->midHighBufR.data();
 
 #if defined(__APPLE__)
-    const vDSP_Length n = static_cast<vDSP_Length>(frames);
-    vDSP_biquad(impl_->lowSetup, impl_->delayLowL, inL, 1, lowL, 1, n);
-    vDSP_biquad(impl_->lowSetup, impl_->delayLowR, inR, 1, lowR, 1, n);
+        const vDSP_Length n = static_cast<vDSP_Length>(chunk);
+        vDSP_biquad(impl_->lowSetup, impl_->delayLowL, inL + offset, 1, lowL + offset, 1, n);
+        vDSP_biquad(impl_->lowSetup, impl_->delayLowR, inR + offset, 1, lowR + offset, 1, n);
 
-    vDSP_biquad(impl_->midHighSetup, impl_->delayMidHighL, inL, 1, mhL, 1, n);
-    vDSP_biquad(impl_->midHighSetup, impl_->delayMidHighR, inR, 1, mhR, 1, n);
+        vDSP_biquad(impl_->midHighSetup, impl_->delayMidHighL, inL + offset, 1, mhL, 1, n);
+        vDSP_biquad(impl_->midHighSetup, impl_->delayMidHighR, inR + offset, 1, mhR, 1, n);
 
-    vDSP_biquad(impl_->midSetup, impl_->delayMidL, mhL, 1, midL, 1, n);
-    vDSP_biquad(impl_->midSetup, impl_->delayMidR, mhR, 1, midR, 1, n);
+        vDSP_biquad(impl_->midSetup, impl_->delayMidL, mhL, 1, midL + offset, 1, n);
+        vDSP_biquad(impl_->midSetup, impl_->delayMidR, mhR, 1, midR + offset, 1, n);
 
-    vDSP_biquad(impl_->highSetup, impl_->delayHighL, mhL, 1, highL, 1, n);
-    vDSP_biquad(impl_->highSetup, impl_->delayHighR, mhR, 1, highR, 1, n);
+        vDSP_biquad(impl_->highSetup, impl_->delayHighL, mhL, 1, highL + offset, 1, n);
+        vDSP_biquad(impl_->highSetup, impl_->delayHighR, mhR, 1, highR + offset, 1, n);
 #else
-    runCascade(impl_->lowL, inL, lowL, frames);
-    runCascade(impl_->lowR, inR, lowR, frames);
+        runCascade(impl_->lowL, inL + offset, lowL + offset, chunk);
+        runCascade(impl_->lowR, inR + offset, lowR + offset, chunk);
 
-    runCascade(impl_->midHighL, inL, mhL, frames);
-    runCascade(impl_->midHighR, inR, mhR, frames);
+        runCascade(impl_->midHighL, inL + offset, mhL, chunk);
+        runCascade(impl_->midHighR, inR + offset, mhR, chunk);
 
-    runCascade(impl_->midL, mhL, midL, frames);
-    runCascade(impl_->midR, mhR, midR, frames);
+        runCascade(impl_->midL, mhL, midL + offset, chunk);
+        runCascade(impl_->midR, mhR, midR + offset, chunk);
 
-    runCascade(impl_->highL, mhL, highL, frames);
-    runCascade(impl_->highR, mhR, highR, frames);
+        runCascade(impl_->highL, mhL, highL + offset, chunk);
+        runCascade(impl_->highR, mhR, highR + offset, chunk);
 #endif
+    }
 }
 
 void SGAutoMixIsolator3Band::processMixBlock(const float *inL, const float *inR,
                                              float *outL, float *outR,
                                              size_t frames,
                                              float lowGain, float midGain, float highGain) {
-    if (frames == 0) return;
-    if (frames > impl_->scratchLowL.size()) {
-        impl_->scratchLowL.resize(frames);
-        impl_->scratchLowR.resize(frames);
-        impl_->scratchMidL.resize(frames);
-        impl_->scratchMidR.resize(frames);
-        impl_->scratchHighL.resize(frames);
-        impl_->scratchHighR.resize(frames);
-    }
+    if (frames == 0 || sampleRate_ <= 0.0 || impl_->scratchLowL.empty()) return;
 
+    const size_t cap = impl_->scratchLowL.size();
     float *lL = impl_->scratchLowL.data();
     float *lR = impl_->scratchLowR.data();
     float *mL = impl_->scratchMidL.data();
@@ -337,11 +327,13 @@ void SGAutoMixIsolator3Band::processMixBlock(const float *inL, const float *inR,
     float *hL = impl_->scratchHighL.data();
     float *hR = impl_->scratchHighR.data();
 
-    processBlock(inL, inR, lL, lR, mL, mR, hL, hR, frames);
-
-    for (size_t i = 0; i < frames; ++i) {
-        outL[i] = lowGain * lL[i] + midGain * mL[i] + highGain * hL[i];
-        outR[i] = lowGain * lR[i] + midGain * mR[i] + highGain * hR[i];
+    for (size_t offset = 0; offset < frames; offset += cap) {
+        const size_t chunk = std::min(cap, frames - offset);
+        processBlock(inL + offset, inR + offset, lL, lR, mL, mR, hL, hR, chunk);
+        for (size_t i = 0; i < chunk; ++i) {
+            outL[offset + i] = lowGain * lL[i] + midGain * mL[i] + highGain * hL[i];
+            outR[offset + i] = lowGain * lR[i] + midGain * mR[i] + highGain * hR[i];
+        }
     }
 }
 
@@ -456,27 +448,30 @@ void SGAutoMixTimeStretcher::prime(SourceReadFn readFn, void *ctx, int64_t start
     }
     reset();
     deckBFrame_ = static_cast<double>(startFrame);
-    sourceReadCursor_ = startFrame;
 
     const int inLat = impl_->stretch.inputLatency();
+    const int seekLen = impl_->stretch.seekLength();
     const int outLat = impl_->stretch.outputLatency();
+    const int64_t seekEnd = startFrame + static_cast<int64_t>(inLat);
 
-    if (inLat > 0) {
-        const size_t padLen = static_cast<size_t>(inLat);
+    if (seekLen > 0) {
+        const size_t padLen = static_cast<size_t>(seekLen);
         if (padLen > impl_->inL.size()) {
             impl_->inL.resize(padLen, 0.0f);
             impl_->inR.resize(padLen, 0.0f);
         }
+        const int64_t seekStart = seekEnd - static_cast<int64_t>(seekLen);
         if (readFn) {
-            readFn(ctx, sourceReadCursor_, impl_->inL.data(), impl_->inR.data(), padLen);
+            readFn(ctx, seekStart, impl_->inL.data(), impl_->inR.data(), padLen);
         } else {
             std::fill_n(impl_->inL.data(), padLen, 0.0f);
             std::fill_n(impl_->inR.data(), padLen, 0.0f);
         }
         float *inPtrs[2] = { impl_->inL.data(), impl_->inR.data() };
-        impl_->stretch.seek(inPtrs, inLat, rate);
-        sourceReadCursor_ += inLat;
+        impl_->stretch.seek(inPtrs, seekLen, rate);
     }
+
+    sourceReadCursor_ = seekEnd;
 
     int remainingDrop = outLat;
     while (remainingDrop > 0) {
@@ -512,32 +507,29 @@ void SGAutoMixTimeStretcher::prime(SourceReadFn readFn, void *ctx, int64_t start
 void SGAutoMixTimeStretcher::process(SourceReadFn readFn, void *ctx,
                                      float *outL, float *outR,
                                      size_t outFrames, double rate) {
-    if (outFrames == 0) return;
-    if (sampleRate_ <= 0.0) {
-        configure(44100.0, std::max<size_t>(4096, outFrames));
-    }
+    if (outFrames == 0 || sampleRate_ <= 0.0 || maxBlockFrames_ == 0) return;
 
-    const int inFrames = advanceInputFrames(outFrames, rate);
-    if (static_cast<size_t>(inFrames) > impl_->inL.size()) {
-        impl_->inL.resize(static_cast<size_t>(inFrames), 0.0f);
-        impl_->inR.resize(static_cast<size_t>(inFrames), 0.0f);
-    }
+    for (size_t offset = 0; offset < outFrames; offset += maxBlockFrames_) {
+        const size_t chunk = std::min(maxBlockFrames_, outFrames - offset);
+        const int inFrames = advanceInputFrames(chunk, rate);
+        const size_t safeIn = std::min(static_cast<size_t>(inFrames), impl_->inL.size());
 
-    if (inFrames > 0) {
-        if (readFn) {
-            readFn(ctx, sourceReadCursor_, impl_->inL.data(), impl_->inR.data(), static_cast<size_t>(inFrames));
-        } else {
-            std::fill_n(impl_->inL.data(), static_cast<size_t>(inFrames), 0.0f);
-            std::fill_n(impl_->inR.data(), static_cast<size_t>(inFrames), 0.0f);
+        if (safeIn > 0) {
+            if (readFn) {
+                readFn(ctx, sourceReadCursor_, impl_->inL.data(), impl_->inR.data(), safeIn);
+            } else {
+                std::fill_n(impl_->inL.data(), safeIn, 0.0f);
+                std::fill_n(impl_->inR.data(), safeIn, 0.0f);
+            }
+            sourceReadCursor_ += static_cast<int64_t>(safeIn);
         }
-        sourceReadCursor_ += inFrames;
+
+        float *inPtrs[2] = { impl_->inL.data(), impl_->inR.data() };
+        float *outPtrs[2] = { outL + offset, outR + offset };
+        impl_->stretch.process(inPtrs, static_cast<int>(safeIn), outPtrs, static_cast<int>(chunk));
+
+        deckBFrame_ += static_cast<double>(chunk) * rate;
     }
-
-    float *inPtrs[2] = { impl_->inL.data(), impl_->inR.data() };
-    float *outPtrs[2] = { outL, outR };
-    impl_->stretch.process(inPtrs, inFrames, outPtrs, static_cast<int>(outFrames));
-
-    deckBFrame_ += static_cast<double>(outFrames) * rate;
 }
 
 // MARK: - SGAutoMixDualDeckEngine
@@ -550,6 +542,7 @@ void SGAutoMixDualDeckEngine::configure(double sampleRate, size_t maxBlockFrames
     isolatorA_.configure(sampleRate, maxBlockFrames_);
     isolatorB_.configure(sampleRate, maxBlockFrames_);
     bassSwap_.configure(sampleRate);
+    stretcherA_.configure(sampleRate, maxBlockFrames_);
     stretcherB_.configure(sampleRate, maxBlockFrames_);
 
     lowAL_.assign(maxBlockFrames_, 0.0f);
@@ -571,6 +564,7 @@ void SGAutoMixDualDeckEngine::reset() {
     isolatorA_.reset();
     isolatorB_.reset();
     bassSwap_.reset();
+    stretcherA_.reset();
     stretcherB_.reset();
 }
 
@@ -584,36 +578,37 @@ void SGAutoMixDualDeckEngine::renderBlock(const float *deckAL, const float *deck
                                           size_t frames,
                                           const SGAutoMixDeckGains &gains,
                                           bool enableSoftClip) {
-    if (frames == 0) return;
-    if (frames > maxBlockFrames_) {
-        configure(isolatorA_.sampleRate() > 0.0 ? isolatorA_.sampleRate() : 44100.0, frames);
-    }
-
-    isolatorA_.processBlock(deckAL, deckAR,
-                            lowAL_.data(), lowAR_.data(),
-                            midAL_.data(), midAR_.data(),
-                            highAL_.data(), highAR_.data(),
-                            frames);
-
-    isolatorB_.processBlock(deckBL, deckBR,
-                            lowBL_.data(), lowBR_.data(),
-                            midBL_.data(), midBR_.data(),
-                            highBL_.data(), highBR_.data(),
-                            frames);
+    if (frames == 0 || maxBlockFrames_ == 0) return;
 
     const bool useBassSwap = bassSwap_.isActive() || bassSwap_.isComplete();
-    for (size_t i = 0; i < frames; ++i) {
-        float lowGainA = gains.lowA;
-        float lowGainB = gains.lowB;
-        if (useBassSwap) {
-            bassSwap_.nextSampleGains(&lowGainA, &lowGainB);
+    for (size_t offset = 0; offset < frames; offset += maxBlockFrames_) {
+        const size_t chunk = std::min(maxBlockFrames_, frames - offset);
+
+        isolatorA_.processBlock(deckAL + offset, deckAR + offset,
+                                lowAL_.data(), lowAR_.data(),
+                                midAL_.data(), midAR_.data(),
+                                highAL_.data(), highAR_.data(),
+                                chunk);
+
+        isolatorB_.processBlock(deckBL + offset, deckBR + offset,
+                                lowBL_.data(), lowBR_.data(),
+                                midBL_.data(), midBR_.data(),
+                                highBL_.data(), highBR_.data(),
+                                chunk);
+
+        for (size_t i = 0; i < chunk; ++i) {
+            float lowGainA = gains.lowA;
+            float lowGainB = gains.lowB;
+            if (useBassSwap) {
+                bassSwap_.nextSampleGains(&lowGainA, &lowGainB);
+            }
+            const float sumL = lowGainA * lowAL_[i] + gains.midA * midAL_[i] + gains.highA * highAL_[i]
+                             + lowGainB * lowBL_[i] + gains.midB * midBL_[i] + gains.highB * highBL_[i];
+            const float sumR = lowGainA * lowAR_[i] + gains.midA * midAR_[i] + gains.highA * highAR_[i]
+                             + lowGainB * lowBR_[i] + gains.midB * midBR_[i] + gains.highB * highBR_[i];
+            outL[offset + i] = enableSoftClip ? SGAutoMixSoftClipSample(sumL) : sumL;
+            outR[offset + i] = enableSoftClip ? SGAutoMixSoftClipSample(sumR) : sumR;
         }
-        const float sumL = lowGainA * lowAL_[i] + gains.midA * midAL_[i] + gains.highA * highAL_[i]
-                         + lowGainB * lowBL_[i] + gains.midB * midBL_[i] + gains.highB * highBL_[i];
-        const float sumR = lowGainA * lowAR_[i] + gains.midA * midAR_[i] + gains.highA * highAR_[i]
-                         + lowGainB * lowBR_[i] + gains.midB * midBR_[i] + gains.highB * highBR_[i];
-        outL[i] = enableSoftClip ? SGAutoMixSoftClipSample(sumL) : sumL;
-        outR[i] = enableSoftClip ? SGAutoMixSoftClipSample(sumR) : sumR;
     }
 }
 

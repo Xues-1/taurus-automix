@@ -159,6 +159,7 @@ public:
 
     SGAutoMixIsolator3Band &isolatorA() { return isolatorA_; }
     SGAutoMixIsolator3Band &isolatorB() { return isolatorB_; }
+    SGAutoMixTimeStretcher &stretcherA() { return stretcherA_; }
     SGAutoMixTimeStretcher &stretcherB() { return stretcherB_; }
 
     void renderBlock(const float *deckAL, const float *deckAR,
@@ -172,6 +173,7 @@ private:
     SGAutoMixIsolator3Band isolatorA_;
     SGAutoMixIsolator3Band isolatorB_;
     SGAutoMixBassSwapState bassSwap_;
+    SGAutoMixTimeStretcher stretcherA_;
     SGAutoMixTimeStretcher stretcherB_;
     std::vector<float> lowAL_, lowAR_, midAL_, midAR_, highAL_, highAR_;
     std::vector<float> lowBL_, lowBR_, midBL_, midBR_, highBL_, highBR_;

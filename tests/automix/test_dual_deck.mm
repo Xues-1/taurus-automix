@@ -276,6 +276,33 @@ static void testSignalsmithStretch() {
         assert(std::fabs(stretcher.deckBFrame() - (static_cast<double>(startFrame) + 1024.0 * rate)) < 1e-6);
     }
 
+    // Impulse-alignment test: impulse at startFrame=4096 must emerge at output index 0 (±2 samples)
+    {
+        BurstSource impSrc;
+        impSrc.L.assign(16384, 0.0f);
+        impSrc.R.assign(16384, 0.0f);
+        impSrc.L[static_cast<size_t>(startFrame)] = 1.0f;
+        impSrc.R[static_cast<size_t>(startFrame)] = 1.0f;
+
+        stretcher.configure(sr, 2048);
+        stretcher.prime(readBurstSource, &impSrc, startFrame, 1.0);
+        std::vector<float> impOutL(2048, 0.0f), impOutR(2048, 0.0f);
+        stretcher.process(readBurstSource, &impSrc, impOutL.data(), impOutR.data(), 2048, 1.0);
+
+        size_t peakIdx = 0;
+        float peakVal = 0.0f;
+        for (size_t i = 0; i < 2048; ++i) {
+            const float a = std::fabs(impOutL[i]);
+            if (a > peakVal) {
+                peakVal = a;
+                peakIdx = i;
+            }
+        }
+        std::printf("  Impulse alignment: peakIdx=%zu peakVal=%.4f\n", peakIdx, peakVal);
+        assert(peakIdx <= 2);
+        assert(peakVal > 0.5f);
+    }
+
     std::printf("  Signalsmith Stretch tests: PASSED (inLat=%d, outLat=%d @ 48 kHz)\n",
                 stretcher.inputLatency(), stretcher.outputLatency());
 }
@@ -305,6 +332,20 @@ static void testDualDeckMix() {
         }
     }
     assert(engine.isBassSwapComplete());
+
+    // Chunked renderBlock test (frames=1024 > maxBlockFrames=256) + stretcherA configured
+    SGAutoMixDualDeckEngine chunkEngine;
+    chunkEngine.configure(sr, 256);
+    assert(chunkEngine.stretcherA().inputLatency() > 0);
+    assert(chunkEngine.stretcherB().inputLatency() > 0);
+    std::vector<float> caL(1024, 0.25f), caR(1024, 0.25f), cbL(1024, 0.25f), cbR(1024, 0.25f);
+    std::vector<float> coL(1024, 0.0f), coR(1024, 0.0f);
+    SGAutoMixDeckGains unity{1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    chunkEngine.renderBlock(caL.data(), caR.data(), cbL.data(), cbR.data(), coL.data(), coR.data(), 1024, unity, true);
+    for (size_t i = 0; i < 1024; ++i) {
+        assert(std::fabs(coL[i]) <= kSGAutoMixSoftClipCeiling + 1e-6f);
+    }
+
     std::printf("  Dual-deck end-to-end mix: PASSED\n");
 }
 
