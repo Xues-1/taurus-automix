@@ -68,10 +68,7 @@ SG_AUDIO := ../vendor/audio
 spotifyglass_OBJ_FILES := $(SG_AUDIO)/build/ios/libsgaudio.a
 Sources/Shared/AudioEffects/SGDSPCrossfeed.m_CFLAGS := -isystem $(SG_AUDIO)/libbs2b
 Sources/Shared/AudioEffects/SGDSPLiveprog.m_CFLAGS := -isystem $(SG_AUDIO)/wdl/eel2
-Sources/Shared/AutoMix/SGAutoMixLocalAnalyzer.mm_CCFLAGS := -std=c++17 -isystem $(SG_AUDIO)/signalsmith-stretch
-Sources/Shared/AutoMix/SGAutoMixDualDeck.mm_CCFLAGS := -std=c++17 -isystem $(SG_AUDIO)/signalsmith-stretch
-Sources/Shared/AutoMix/SGAutoMixHandover.mm_CCFLAGS := -std=c++17 -isystem $(SG_AUDIO)/signalsmith-stretch
-Sources/Shared/AutoMix/SGAutoMixDualDeckController.mm_CCFLAGS := -std=c++17 -isystem $(SG_AUDIO)/signalsmith-stretch
+$(foreach f,$(filter %.mm,$(spotifyglass_FILES)),$(eval $(f)_CFLAGS := -std=c++17 -isystem $(SG_AUDIO)/signalsmith-stretch))
 
 CLOVER ?= 1
 ifeq ($(CLOVER),1)
