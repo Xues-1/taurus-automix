@@ -181,7 +181,6 @@ private:
 #endif /* __cplusplus */
 
 #ifdef __OBJC__
-NS_ASSUME_NONNULL_BEGIN
 
 @interface SGAutoMixDualDeck : NSObject
 
@@ -209,7 +208,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
-NS_ASSUME_NONNULL_END
 #endif /* __OBJC__ */
 
 #endif /* SG_AUTOMIX_DUAL_DECK_H */
