@@ -363,6 +363,7 @@ static const void *kPreviewKey;
 %hook _TtC22Lyrics_NPVContainerKit19LyricsContainerView
 - (void)layoutSubviews {
     %orig;
+    if (SGRPlayerLyricLineOn()) return;
     UIView *host = (UIView *)self;
     CGRect bounds = host.bounds;
     if (bounds.size.width < kCoverMinWidth || bounds.size.height <= 0) return;

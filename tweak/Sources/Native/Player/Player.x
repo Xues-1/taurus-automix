@@ -167,6 +167,13 @@ static UIFont *timeFont(void) {
 }
 %end
 
+%hook _TtC32ReinventFree_ReinventFreeNpvImpl20DurationElementsUnit
+- (void)viewDidLayoutSubviews {
+    %orig;
+    SGAudioQualityPlaceBadge(((UIViewController *)self).viewIfLoaded);
+}
+%end
+
 %ctor {
     if (!SGNativeUI()) return;
     %init;

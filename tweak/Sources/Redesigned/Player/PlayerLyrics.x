@@ -896,7 +896,12 @@ void SGRPlayerToggleLyrics(void) {
         UIView *host = sg_host;
         if (host) {
             SGRPlayerLyricsOverlay *overlay = overlayIn(host);
-            place(overlay, host, layoutIn(host));
+            SGRLyricsLayout l = layoutIn(host);
+            place(overlay, host, l);
+            if (l.ok) {
+                overlay.thumb.transform = pageThumbTransform(l);
+                placeTitleRow(l);
+            }
             SGRPlayerQueueVisibilityChanged(objc_getAssociatedObject(overlay, &kQueuePageKey));
         }
         SGRPlayerLyricsChanged();
@@ -921,7 +926,12 @@ void SGRPlayerToggleQueuePage(void) {
         UIView *host = sg_host;
         if (host) {
             SGRPlayerLyricsOverlay *overlay = overlayIn(host);
-            place(overlay, host, layoutIn(host));
+            SGRLyricsLayout l = layoutIn(host);
+            place(overlay, host, l);
+            if (l.ok) {
+                overlay.thumb.transform = pageThumbTransform(l);
+                placeTitleRow(l);
+            }
             SGRPlayerQueueVisibilityChanged(objc_getAssociatedObject(overlay, &kQueuePageKey));
         }
         SGRPlayerLyricsChanged();

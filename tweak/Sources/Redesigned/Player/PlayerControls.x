@@ -543,6 +543,7 @@ static const CGFloat kSeekTrackRest = 7, kSeekTrackHeld = 18;
 %ctor {
     if (!SGRedesignedUI()) return;
     sg_rollingDigits = SGEnabled(SGRKeyPlayerRollingDigits);
+    SGAudioQualitySetRedesignedGlass(SGRGlassEffect, SGRStoredGlassMaterial() == SGRGlassMaterialClear);
     %init;
     sg_controlsWatcher = [SGRPlayerControlsWatcher new];
     SGAddPlayerStateObserver(sg_controlsWatcher);

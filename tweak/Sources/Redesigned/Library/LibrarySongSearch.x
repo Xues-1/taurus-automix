@@ -11,6 +11,7 @@
 #import "LibrarySongSearchView.h"
 
 static char kControllerKey;
+static char kListControllerKey;
 
 @interface SGRLibrarySongSearchController : NSObject
 @property (nonatomic, weak) UIView *searchView;
@@ -20,6 +21,8 @@ static char kControllerKey;
 @property (nonatomic) CGFloat addedInset;
 @property (nonatomic) CGFloat baseInsetTop;
 @property (nonatomic) CGFloat lastAppliedInsetTop;
+@property (nonatomic) BOOL pendingSnapToTop;
+@property (nonatomic) BOOL layingOut;
 @property (nonatomic, strong) NSHashTable<UIView *> *hiddenEmptyViews;
 @property (nonatomic, copy) NSString *lastQuery;
 @property (nonatomic, strong) NSArray<SGRLibraryTrack *> *lastMatches;
@@ -73,6 +76,9 @@ static BOOL sg_looksLikeEmptyState(UIView *view, UIView *ignoreView, NSUInteger 
 }
 
 - (void)dealloc {
+    if (_list && objc_getAssociatedObject(_list, &kListControllerKey) == self) {
+        objc_setAssociatedObject(_list, &kListControllerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+    }
     [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
@@ -84,9 +90,13 @@ static BOOL sg_looksLikeEmptyState(UIView *view, UIView *ignoreView, NSUInteger 
         [SGRLibrarySongIndex.shared warmAndRefreshIfNeeded];
     }
     if (list && _list != list) {
+        if (_list && objc_getAssociatedObject(_list, &kListControllerKey) == self) {
+            objc_setAssociatedObject(_list, &kListControllerKey, nil, OBJC_ASSOCIATION_ASSIGN);
+        }
         [self clearInsetOn:_list];
         [self restoreEmptyStateViews];
         _list = list;
+        objc_setAssociatedObject(list, &kListControllerKey, self, OBJC_ASSOCIATION_ASSIGN);
         if (_resultsView.superview != list) [list addSubview:_resultsView];
     }
     [self layoutResults];
@@ -170,10 +180,12 @@ static BOOL sg_looksLikeEmptyState(UIView *view, UIView *ignoreView, NSUInteger 
     NSString *query = _field.text ?: @"";
     _lastQuery = [query copy];
     if (!SGFlag(SGRKeyLibrarySongSearch, YES) || ![query stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
+        _pendingSnapToTop = NO;
         _lastMatches = @[];
         [self applyMatches:@[] query:@""];
         return;
     }
+    _pendingSnapToTop = YES;
     __weak typeof(self) weakSelf = self;
     [SGRLibrarySongIndex.shared searchQuery:query completion:^(NSArray<SGRLibraryTrack *> *matches) {
         typeof(self) me = weakSelf;
@@ -189,15 +201,19 @@ static BOOL sg_looksLikeEmptyState(UIView *view, UIView *ignoreView, NSUInteger 
 }
 
 - (void)layoutResults {
+    if (_layingOut) return;
     UIScrollView *list = _list;
     if (!list) return;
     CGFloat w = list.bounds.size.width;
     if (w <= 1) return;
+    _layingOut = YES;
     CGFloat desired = [_resultsView preferredHeightForWidth:w];
     if (desired <= 0) {
         _resultsView.hidden = YES;
+        _pendingSnapToTop = NO;
         [self clearInsetOn:list];
         [self syncEmptyStateHidden:NO];
+        _layingOut = NO;
         return;
     }
     BOOL wasHidden = _resultsView.hidden || _addedInset <= 0.5;
@@ -232,9 +248,11 @@ static BOOL sg_looksLikeEmptyState(UIView *view, UIView *ignoreView, NSUInteger 
     if (_resultsView.superview != list) [list addSubview:_resultsView];
     if (list.subviews.lastObject != _resultsView) [list bringSubviewToFront:_resultsView];
 
-    if ((wasHidden || insetChanged) && !list.isDragging && !list.isDecelerating) {
+    if (list.isDragging || list.isTracking) {
+        _pendingSnapToTop = NO;
+    } else if ((wasHidden || insetChanged || _pendingSnapToTop) && !list.isDecelerating) {
         CGFloat topOffsetY = -list.adjustedContentInset.top;
-        if (wasHidden || list.contentOffset.y <= -_baseInsetTop + 8.0) {
+        if (wasHidden || _pendingSnapToTop || list.contentOffset.y <= -_baseInsetTop + 8.0) {
             if (fabs(list.contentOffset.y - topOffsetY) > 0.5) {
                 CGPoint offset = list.contentOffset;
                 offset.y = topOffsetY;
@@ -244,6 +262,7 @@ static BOOL sg_looksLikeEmptyState(UIView *view, UIView *ignoreView, NSUInteger 
     }
 
     [self syncEmptyStateHidden:YES];
+    _layingOut = NO;
 }
 
 @end
@@ -253,6 +272,14 @@ static UITextField *findSearchField(UIView *root) {
     if (!container) return nil;
     return (UITextField *)SGFirstView(container, ^BOOL(UIView *v) { return [v isKindOfClass:UITextField.class]; });
 }
+
+%hook UICollectionView
+- (void)layoutSubviews {
+    %orig;
+    SGRLibrarySongSearchController *ctrl = objc_getAssociatedObject(self, &kListControllerKey);
+    if (ctrl) [ctrl layoutResults];
+}
+%end
 
 %hook _TtC28YourLibrary_YourLibraryXImpl21YourLibrarySearchView
 - (void)layoutSubviews {
