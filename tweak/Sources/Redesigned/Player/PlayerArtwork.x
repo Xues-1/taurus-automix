@@ -17,8 +17,10 @@
 #import "Redesigned/Lyrics/SGRKaraokeView.h"
 #import "Shared/Haptics/Haptics.h"
 #import "Shared/LocalFiles/LocalFiles.h"
+#import "Shared/Lyrics/Lyrics.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "Player.h"
+#import "PlayerLyricLine.h"
 #import <objc/runtime.h>
 
 static const CGFloat kPausedScale = 0.84;
@@ -31,6 +33,9 @@ static NSHashTable<UIView *> *sg_tilts;
 // The cover of each tilt view once found. A frame Spotify sets on a scaled view becomes its scaled
 // size, leaving bounds that no longer match the tilt view's, so the cover is not looked for by size again.
 static NSMapTable<UIView *, UIView *> *sg_covers;
+static __weak UIView *sg_reservedTilt, *sg_emptyStripHost;
+static CGFloat sg_reservedSide;
+static BOOL sg_reservingCover;
 
 static void enforceCustomCoverInTilt(UIView *tilt);
 
@@ -90,6 +95,64 @@ UIView *SGRPlayerCoverList(void) {
         if ([v isKindOfClass:UICollectionView.class]) return v;
     }
     return nil;
+}
+
+UIView *SGRPlayerShowingCover(void) {
+    return coverIn(showingTilt());
+}
+
+CGRect SGRPlayerNormalCover(UIView *host, UIView *tilt, CGFloat maxSide) {
+    if (!host || !tilt || !inCoverCell(tilt) || ![tilt isDescendantOfView:host]) return CGRectNull;
+    UIView *column = tilt.superview;
+    CGFloat side = CGRectGetWidth(column.bounds);
+    if (tilt.bounds.size.width < kCoverMinWidth ||
+        host.traitCollection.userInterfaceIdiom != UIUserInterfaceIdiomPhone ||
+        fabs(tilt.bounds.size.width - tilt.bounds.size.height) > 1 ||
+        fabs(side - maxSide) > 1 || tilt.bounds.size.width > side + 1 ||
+        fabs(tilt.center.x - CGRectGetMidX(column.bounds)) > 1) return CGRectNull;
+    CGPoint top = [host convertPoint:CGPointMake(CGRectGetMidX(tilt.bounds), CGRectGetMinY(tilt.bounds)) fromView:tilt];
+    return CGRectMake(top.x - side / 2, top.y, side, side);
+}
+
+void SGRPlayerEmptyStripIn(UIView *host) {
+    UIView *prior = sg_emptyStripHost;
+    if (prior == host) return;
+    sg_emptyStripHost = host;
+    for (UIView *tilt in sg_tilts.allObjects) {
+        if ((prior && [tilt isDescendantOfView:prior]) || (host && [tilt isDescendantOfView:host])) {
+            [tilt setNeedsLayout];
+        }
+    }
+}
+
+BOOL SGRPlayerReservingCover(void) {
+    return sg_reservingCover;
+}
+
+void SGRPlayerReserveCover(UIView *tilt, CGFloat side) {
+    static NSString *track;
+    NSString *playing = SGKaraokePlayingTrack();
+    BOOL sameTrack = track == playing || [track isEqualToString:playing];
+    if (!sameTrack) track = [playing copy];
+    if (tilt == sg_reservedTilt && fabs(side - sg_reservedSide) < 0.5) return;
+    if (sameTrack) {
+        for (UIView *v = sg_reservedTilt ?: tilt; v; v = v.superview) {
+            if (![v isKindOfClass:UICollectionView.class]) continue;
+            UICollectionView *pager = (UICollectionView *)v;
+            if (pager.dragging || pager.decelerating) return;
+            break;
+        }
+    }
+    UIView *prior = sg_reservedTilt;
+    sg_reservedTilt = tilt;
+    sg_reservedSide = side;
+    BOOL wasReserving = sg_reservingCover;
+    sg_reservingCover = YES;
+    SGRAnimate(SGRMotionLayout, ^{
+        if (prior && prior != tilt) { [prior setNeedsLayout]; [prior layoutIfNeeded]; }
+        if (tilt) { [tilt setNeedsLayout]; [tilt layoutIfNeeded]; }
+    }, nil);
+    sg_reservingCover = wasReserving;
 }
 
 CGRect SGRPlayerCoverFrameIn(UIView *host) {
@@ -262,10 +325,13 @@ static void watchHold(UIView *tilt) {
     enforceCustomCoverInTilt(tilt);
     watchHold(tilt);
     SGRPlayerMotionCoverLaidOut();
-    // The cover fills the tilt view (01.txt:37); bounds and center, unlike a frame, hold under the scale.
+    // The cover fills the tilt view (01.txt:37), or shrinks to sg_reservedSide while the inline lyric line owns room under it.
     CGRect bounds = tilt.bounds;
-    CGPoint middle = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
-    if (!CGSizeEqualToSize(cover.bounds.size, bounds.size)) cover.bounds = (CGRect){cover.bounds.origin, bounds.size};
+    CGSize coverSize = (tilt == sg_reservedTilt && sg_reservedSide > 1 && sg_reservedSide < bounds.size.width - 0.5)
+        ? CGSizeMake(sg_reservedSide, sg_reservedSide) : bounds.size;
+    CGPoint middle = CGPointMake(CGRectGetMidX(bounds),
+                                 (coverSize.height < bounds.size.height - 0.5) ? coverSize.height / 2 : CGRectGetMidY(bounds));
+    if (!CGSizeEqualToSize(cover.bounds.size, coverSize)) cover.bounds = (CGRect){cover.bounds.origin, coverSize};
     if (!CGPointEqualToPoint(cover.center, middle)) cover.center = middle;
     // Its image is placed again for the new size (the ImageViewProxy hook below makes it fill the cover).
     for (UIView *image in cover.subviews) {

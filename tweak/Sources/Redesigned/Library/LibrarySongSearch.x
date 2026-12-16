@@ -18,15 +18,41 @@ static char kControllerKey;
 @property (nonatomic, weak) UIScrollView *list;
 @property (nonatomic, strong) SGRLibrarySongResultsView *resultsView;
 @property (nonatomic) CGFloat addedInset;
+@property (nonatomic) CGFloat baseInsetTop;
+@property (nonatomic) CGFloat lastAppliedInsetTop;
+@property (nonatomic, strong) NSHashTable<UIView *> *hiddenEmptyViews;
 @property (nonatomic, copy) NSString *lastQuery;
 @property (nonatomic, strong) NSArray<SGRLibraryTrack *> *lastMatches;
 @end
+
+static BOOL sg_looksLikeEmptyState(UIView *view, UIView *ignoreView, NSUInteger *budget) {
+    if (!view || view == ignoreView || view.hidden || view.alpha < 0.01) return NO;
+    if (*budget == 0) return NO;
+    (*budget)--;
+    if ([view isKindOfClass:UILabel.class]) {
+        NSString *text = ((UILabel *)view).text;
+        if (text.length) {
+            NSString *lower = text.lowercaseString;
+            if ([lower containsString:@"couldn't find"] ||
+                [lower containsString:@"couldn\u2019t find"] ||
+                [lower containsString:@"try searching"] ||
+                [lower containsString:@"no results"]) {
+                return YES;
+            }
+        }
+    }
+    for (UIView *sub in view.subviews) {
+        if (sg_looksLikeEmptyState(sub, ignoreView, budget)) return YES;
+    }
+    return NO;
+}
 
 @implementation SGRLibrarySongSearchController
 
 - (instancetype)initWithSearchView:(UIView *)searchView {
     if (!(self = [super init])) return nil;
     _searchView = searchView;
+    _hiddenEmptyViews = [NSHashTable weakObjectsHashTable];
     _resultsView = [SGRLibrarySongResultsView new];
     _resultsView.hidden = YES;
     _resultsView.onSelectTrack = ^(SGRLibraryTrack *track) {
@@ -59,6 +85,7 @@ static char kControllerKey;
     }
     if (list && _list != list) {
         [self clearInsetOn:_list];
+        [self restoreEmptyStateViews];
         _list = list;
         if (_resultsView.superview != list) [list addSubview:_resultsView];
     }
@@ -68,9 +95,71 @@ static char kControllerKey;
 - (void)clearInsetOn:(UIScrollView *)scroll {
     if (!scroll || _addedInset <= 0) return;
     UIEdgeInsets inset = scroll.contentInset;
-    inset.top = MAX(0, inset.top - _addedInset);
+    if (fabs(inset.top - _lastAppliedInsetTop) <= 0.5) {
+        inset.top = _baseInsetTop;
+    } else {
+        inset.top = MAX(0, inset.top - _addedInset);
+    }
     scroll.contentInset = inset;
     _addedInset = 0;
+    _lastAppliedInsetTop = inset.top;
+    if (!scroll.isDragging && !scroll.isDecelerating) {
+        CGFloat minY = -scroll.adjustedContentInset.top;
+        if (scroll.contentOffset.y < minY - 0.5) {
+            CGPoint offset = scroll.contentOffset;
+            offset.y = minY;
+            [scroll setContentOffset:offset animated:NO];
+        }
+    }
+}
+
+- (void)restoreEmptyStateViews {
+    if (!_hiddenEmptyViews.count) return;
+    for (UIView *v in _hiddenEmptyViews.allObjects) {
+        v.hidden = NO;
+    }
+    [_hiddenEmptyViews removeAllObjects];
+}
+
+- (void)syncEmptyStateHidden:(BOOL)shouldHide {
+    if (!shouldHide) {
+        [self restoreEmptyStateViews];
+        return;
+    }
+    UIScrollView *list = _list;
+    if (!list) return;
+
+    // 1. Collection view backgroundView (Spotify often mounts empty-state here).
+    if ([list isKindOfClass:UICollectionView.class]) {
+        UIView *bg = ((UICollectionView *)list).backgroundView;
+        if (bg && bg != _resultsView && !bg.hidden) {
+            bg.hidden = YES;
+            [_hiddenEmptyViews addObject:bg];
+        }
+    }
+
+    // 2. Non-scroll sibling subviews in list.superview containing empty-state text.
+    UIView *parent = list.superview;
+    for (UIView *sibling in parent.subviews) {
+        if (sibling == list || sibling == _resultsView || sibling.hidden) continue;
+        if ([sibling isKindOfClass:UIScrollView.class]) continue;
+        NSUInteger budget = 64;
+        if (sg_looksLikeEmptyState(sibling, _resultsView, &budget)) {
+            sibling.hidden = YES;
+            [_hiddenEmptyViews addObject:sibling];
+        }
+    }
+
+    // 3. Visible cells / supplementary views / overlay subviews inside list matching empty-state text.
+    for (UIView *sub in list.subviews) {
+        if (sub == _resultsView || sub.hidden) continue;
+        if ([sub isKindOfClass:UIImageView.class]) continue;
+        NSUInteger budget = 48;
+        if (sg_looksLikeEmptyState(sub, _resultsView, &budget)) {
+            sub.hidden = YES;
+            [_hiddenEmptyViews addObject:sub];
+        }
+    }
 }
 
 - (void)indexUpdated {
@@ -108,17 +197,53 @@ static char kControllerKey;
     if (desired <= 0) {
         _resultsView.hidden = YES;
         [self clearInsetOn:list];
+        [self syncEmptyStateHidden:NO];
         return;
     }
+    BOOL wasHidden = _resultsView.hidden || _addedInset <= 0.5;
     _resultsView.hidden = NO;
-    if (fabs(_addedInset - desired) > 0.5) {
-        CGFloat delta = desired - _addedInset;
-        UIEdgeInsets inset = list.contentInset;
-        inset.top += delta;
+
+    UIEdgeInsets inset = list.contentInset;
+    BOOL insetChanged = NO;
+    if (_addedInset <= 0.5) {
+        _baseInsetTop = inset.top;
+        inset.top = _baseInsetTop + desired;
         list.contentInset = inset;
         _addedInset = desired;
+        _lastAppliedInsetTop = inset.top;
+        insetChanged = YES;
+    } else if (fabs(inset.top - _lastAppliedInsetTop) > 0.5) {
+        // Spotify reset or updated contentInset.top during reload/search.
+        _baseInsetTop = inset.top;
+        inset.top = _baseInsetTop + desired;
+        list.contentInset = inset;
+        _addedInset = desired;
+        _lastAppliedInsetTop = inset.top;
+        insetChanged = YES;
+    } else if (fabs(_addedInset - desired) > 0.5) {
+        inset.top = _baseInsetTop + desired;
+        list.contentInset = inset;
+        _addedInset = desired;
+        _lastAppliedInsetTop = inset.top;
+        insetChanged = YES;
     }
+
     _resultsView.frame = CGRectMake(0, -desired, w, desired);
+    if (_resultsView.superview != list) [list addSubview:_resultsView];
+    if (list.subviews.lastObject != _resultsView) [list bringSubviewToFront:_resultsView];
+
+    if ((wasHidden || insetChanged) && !list.isDragging && !list.isDecelerating) {
+        CGFloat topOffsetY = -list.adjustedContentInset.top;
+        if (wasHidden || list.contentOffset.y <= -_baseInsetTop + 8.0) {
+            if (fabs(list.contentOffset.y - topOffsetY) > 0.5) {
+                CGPoint offset = list.contentOffset;
+                offset.y = topOffsetY;
+                [list setContentOffset:offset animated:NO];
+            }
+        }
+    }
+
+    [self syncEmptyStateHidden:YES];
 }
 
 @end

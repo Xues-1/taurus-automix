@@ -1,4 +1,5 @@
 #import "Core/SGCore.h"
+#import "Shared/Player/AudioQuality.h"
 #import "Native/Appearance/Repaint.h"
 #import "NowPlaying.h"
 #import "Native/Appearance/Appearance.h"
@@ -154,7 +155,9 @@ static UIFont *timeFont(void) {
 %hook _TtC20NowPlaying_ModesImpl19DurationElementUnit
 - (void)viewDidLayoutSubviews {
     %orig;
-    UIView *host = backdropOn() ? ((UIViewController *)self).viewIfLoaded : nil;
+    UIView *unitView = ((UIViewController *)self).viewIfLoaded;
+    SGAudioQualityPlaceBadge(unitView);
+    UIView *host = backdropOn() ? unitView : nil;
     if (!host) return;
     SGForEachView(host, ^(UIView *view) {
         UILabel *label = (UILabel *)view;

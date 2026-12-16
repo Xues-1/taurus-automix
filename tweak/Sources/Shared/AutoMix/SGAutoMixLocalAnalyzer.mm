@@ -155,6 +155,8 @@ struct STFTProcessor {
         vDSP_vmul(frame, 1, hann, 1, windowed, 1, kFFTSize);
         vDSP_ctoz(reinterpret_cast<const DSPComplex *>(windowed), 2, &splitComplex, 1, kHalfFFT);
         vDSP_fft_zrip(fftSetup, &splitComplex, 1, 9, kFFTDirection_Forward);
+        // vDSP_fft_zrip packs Nyquist (X[N/2]) into imagp[0]; zero it so bin 0 is pure DC power.
+        splitComplex.imagp[0] = 0.0f;
         vDSP_zvmags(&splitComplex, 1, mags, 1, kHalfFFT);
         // vDSP_fft_zrip scales by 2x (power by 4x). Scale by 0.25 to match unnormalized DFT |X[k]|^2.
         const float scale = 0.25f;

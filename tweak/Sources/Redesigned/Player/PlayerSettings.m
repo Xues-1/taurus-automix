@@ -32,8 +32,10 @@
 #import "Shared/AnimatedArtwork/AnimatedArtwork.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LyricsSources/LyricsSources.h"
+#import "Shared/Player/AudioQuality.h"
 #import "Shared/Player/SGLastTrack.h"
 #import "Player.h"
+#import "PlayerLyricLine.h"
 
 // The card's height as a share of its width, kept between the two bounds.
 static const CGFloat kCardAspect = 0.5, kCardMinHeight = 168, kCardMaxHeight = 220;
@@ -503,6 +505,14 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                                         }),
                        SGSwitchRow(@"Rolling time digits", @"The digits that change under the progress bar roll into place.",
                                    SGRKeyPlayerRollingDigits),
+                       SGBlockSwitchRow(@"Audio quality", @"Show the streaming quality badge between the times",
+                                        ^BOOL { return SGFlag(SGKeyPlayerAudioQuality, NO); },
+                                        ^(BOOL on) {
+                                            SGSetEnabled(SGKeyPlayerAudioQuality, on);
+                                            SGAudioQualitySettingChanged();
+                                        }),
+                       SGOptionRow(@"Floating lyric line", @"Show the sung lyric line above the track title (restart Spotify)",
+                                   SGRKeyPlayerLyricLine),
                        SGChoiceRow(@"Queue style", @"Restart Spotify after switching", SGRKeyPlayerQueueStyle,
                                    @[@"Spotify", @"Apple Music"], SGRPlayerQueueStyleMusic)],
                        @"The volume slider controls this iPhone, or the speaker while Spotify plays on another device. "

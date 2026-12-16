@@ -147,6 +147,7 @@ struct DualDeckContext {
     std::atomic<uint64_t> generation{1};
     std::atomic<bool> producerStop{false};
     std::atomic<bool> localTrackA{false};
+    std::atomic<bool> localTrackB{false};
     std::atomic<bool> handoverSkipRequested{false};
     std::atomic<bool> handoverSkipDispatched{false};
     std::atomic<bool> handoverMatchReady{false};
@@ -360,7 +361,7 @@ static bool sg_dualDeckPrePull(UInt32 frames, AudioBufferList *data, OSStatus *s
                                      n, gains, true);
             g_ctx.blendElapsedSamples += n;
             if (g_ctx.blendElapsedSamples >= g_ctx.blendTotalSamples) {
-                if (g_ctx.localTrackA.load(std::memory_order_relaxed)) {
+                if (g_ctx.localTrackB.load(std::memory_order_relaxed)) {
                     g_ctx.coastSamples = 0;
                     g_ctx.handoverWindowWrite = 0;
                     g_ctx.handoverTemplateWrite = 0;
@@ -513,6 +514,8 @@ void SGAutoMixDualDeckArm(NSString *fromURI,
         g_ctx.stretchRateA = 1.0;
         g_ctx.stretchRateB = ratio;
 
+        g_ctx.localTrackA.store(false, std::memory_order_release);
+        g_ctx.localTrackB.store(false, std::memory_order_release);
         DecodedTrackSource srcA, srcB;
         const bool hasLocalA = (fPath.length && srcA.open(fPath, sr));
         if (!srcB.open(tPath, sr)) {
@@ -520,6 +523,7 @@ void SGAutoMixDualDeckArm(NSString *fromURI,
             return;
         }
         g_ctx.localTrackA.store(hasLocalA, std::memory_order_release);
+        g_ctx.localTrackB.store(true, std::memory_order_release);
 
         const int64_t tMixFrame = static_cast<int64_t>(std::llround(std::max(fromPos + 0.5, outroCueA) * sr));
         const int64_t inCueFrame = static_cast<int64_t>(std::llround(introCueB * sr));
@@ -597,6 +601,8 @@ void SGAutoMixDualDeckArm(NSString *fromURI,
 
 void SGAutoMixDualDeckDisarm(void) {
     g_ctx.producerStop.store(true, std::memory_order_release);
+    g_ctx.localTrackA.store(false, std::memory_order_release);
+    g_ctx.localTrackB.store(false, std::memory_order_release);
     g_ctx.abortState.clearBlend();
     g_ctx.phase.store(static_cast<int>(DualDeckPhase::Idle), std::memory_order_release);
 }

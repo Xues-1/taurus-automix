@@ -42,6 +42,9 @@ static const CGFloat kTitleGap = 12;           // between the title and the cont
 static const CGFloat kTitleFade = 20;          // over how much of its end a title too long to fit fades out
 static const CGFloat kThumbTop = 8;            // below the top of the artwork band
 static const CGFloat kLyricsTop = 20;          // between the title row and the first line
+static const CGFloat kQueueTop = 16;           // between the thumbnail and the queue page's toggles
+static const CGFloat kRideMostUp = 72 + 32;    // max upward ride of thumbnail and title with the queue list
+static const CGFloat kQueueRideFade = 40;      // thumbnail and title fade over this much as the list carries them off
 static const CGFloat kLyricsBottom = 8;        // above the progress bar
 // The lines are a surface arriving, not something moving: they come up from just under full size as the
 // room for them opens, and go at once when it closes. An exit the eye waits through reads as a stall.
@@ -192,9 +195,17 @@ typedef struct {
     CGRect cover;     // where Spotify draws the cover now, in the player
     CGRect thumb;     // where it goes
     CGRect stage;     // where the lines go
+    CGFloat head;     // the queue page: the room from the stage's top down to its toggles
     CGFloat lift;     // how far the title row rises
     CGFloat shift;    // how far the title slides right to clear the thumbnail, 0 when it sits under it
 } SGRLyricsLayout;
+
+static CGFloat sg_pageShift;
+static SGRLyricsLayout sg_pageLayout;
+
+static CGFloat pageShift(void) {
+    return sg_queuePage ? MIN(sg_pageShift, kRideMostUp) : 0;
+}
 
 // What a view's frame would be with the translation this file put on it left out.
 static CGRect untransformed(UIView *view, UIView *host) {
@@ -218,9 +229,11 @@ static SGRLyricsLayout layoutIn(UIView *host) {
     CGFloat top = title ? CGRectGetMidY(l.thumb) - row.size.height / 2 : CGRectGetMaxY(l.thumb) + SGRGrid;
     l.lift = top - CGRectGetMinY(row);
     l.shift = title ? kThumbSide + kThumbGap : 0;
-    CGFloat lines = MAX(CGRectGetMaxY(l.thumb), top + row.size.height) + kLyricsTop;
-    l.stage = CGRectMake(CGRectGetMinX(area), lines, area.size.width, CGRectGetMinY(bar) - kLyricsBottom - lines);
-    l.ok = l.stage.size.height > kLivingHeight / 2 && l.lift < 0;
+    CGFloat lines = MAX(CGRectGetMaxY(l.thumb), top + row.size.height) + (sg_queuePage ? kQueueTop : kLyricsTop);
+    CGFloat stageTop = sg_queuePage ? CGRectGetMinY(l.thumb) : lines;
+    l.head = sg_queuePage ? (lines - stageTop) : 0;
+    l.stage = CGRectMake(CGRectGetMinX(area), stageTop, area.size.width, CGRectGetMinY(bar) - kLyricsBottom - stageTop);
+    l.ok = (l.stage.size.height - l.head) > kLivingHeight / 2 && l.lift < 0;
     return l;
 }
 
@@ -275,7 +288,7 @@ static void placeTitleRow(SGRLyricsLayout l) {
     UIView *info = sg_info.viewIfLoaded;
     if (!info) return;
     [SGRowIn(info) layoutIfNeeded];
-    CGFloat lift = sg_open ? l.lift : 0, shift = sg_open ? l.shift : 0;
+    CGFloat lift = sg_open ? l.lift - pageShift() : 0, shift = sg_open ? l.shift : 0;
     CGAffineTransform rise = CGAffineTransformMakeTranslation(0, round(lift));
     if (!CGAffineTransformEqualToTransform(info.transform, rise)) info.transform = rise;
     UIView *title = sg_titleElement;
@@ -298,6 +311,14 @@ BOOL SGRPlayerLyricsAvailable(void) {
 
 BOOL SGRPlayerLyricsOpen(void) {
     return sg_open && !sg_queuePage;
+}
+
+BOOL SGRPlayerPageOpen(void) {
+    return sg_open;
+}
+
+BOOL SGRPlayerOverlayFaded(UIView *view) {
+    return view && sg_open && (view == SGRPlayerCoverList() || view == sg_floating.viewIfLoaded);
 }
 
 BOOL SGRPlayerQueueShown(void) {
@@ -340,14 +361,48 @@ static void clipStageAboveControls(SGRPlayerLyricsOverlay *overlay) {
     [CATransaction commit];
 }
 
+static CGAffineTransform thumbTransform(SGRLyricsLayout l);
+
+static CGAffineTransform pageThumbTransform(SGRLyricsLayout l) {
+    return CGAffineTransformConcat(thumbTransform(l), CGAffineTransformMakeTranslation(0, -pageShift()));
+}
+
+static CGFloat pageRideAlpha(SGRLyricsLayout l) {
+    CGFloat shift = pageShift();
+    if (shift > 0) {
+        return MAX(0, MIN(1, 1 - shift / kQueueRideFade));
+    }
+    CGFloat room = l.stage.size.height - l.head - kQueueRideFade;
+    return MAX(0, MIN(1, 1 - (-shift - room) / kQueueRideFade));
+}
+
+static void ridePage(void) {
+    SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(sg_host, &kOverlayKey);
+    SGRLyricsLayout l = sg_pageLayout;
+    if (!overlay.superview || sg_moving || !l.ok || !sg_open || !sg_queuePage) return;
+    overlay.thumb.transform = pageThumbTransform(l);
+    placeTitleRow(l);
+    CGFloat alpha = pageRideAlpha(l);
+    if (overlay.thumb.alpha != alpha) overlay.thumb.alpha = alpha;
+    UIView *info = sg_info.viewIfLoaded;
+    if (info && info.alpha != alpha) info.alpha = alpha;
+}
+
+static void stopRiding(void) {
+    sg_pageShift = 0;
+    sg_pageLayout = (SGRLyricsLayout){0};
+    SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(sg_host, &kOverlayKey);
+    if (overlay.thumb.alpha < 1 && !sg_alone) overlay.thumb.alpha = 1;
+    UIView *info = sg_info.viewIfLoaded;
+    if (info && info.alpha < 1 && !sg_alone) info.alpha = 1;
+}
+
 static UIViewController *queuePageOf(SGRPlayerLyricsOverlay *overlay) {
     UIViewController *page = objc_getAssociatedObject(overlay, &kQueuePageKey);
-    BOOL created = NO;
     if (!page) {
         page = SGRPlayerQueuePage();
         page.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
         objc_setAssociatedObject(overlay, &kQueuePageKey, page, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        created = YES;
     }
     UIViewController *player = sg_player;
     if (player && page.parentViewController != player) {
@@ -358,8 +413,22 @@ static UIViewController *queuePageOf(SGRPlayerLyricsOverlay *overlay) {
         [player addChildViewController:page];
         [page didMoveToParentViewController:player];
     }
-    if (created && page) SGRPlayerQueuePageConfigure(page, 0, nil);
     return page;
+}
+
+static void configureQueuePage(SGRPlayerLyricsOverlay *overlay, SGRLyricsLayout l) {
+    UIViewController *page = queuePageOf(overlay);
+    if (!page) return;
+    if (!sg_pageLayout.ok || fabs(sg_pageLayout.head - l.head) >= 0.5) {
+        sg_pageLayout = l;
+        SGRPlayerQueuePageConfigure(page, l.head, ^(CGFloat shift) {
+            if (fabs(shift - sg_pageShift) < 0.01) return;
+            sg_pageShift = shift;
+            ridePage();
+        });
+    } else {
+        sg_pageLayout = l;
+    }
 }
 
 // Puts the overlay's own views where the measurements say, without animating. The thumbnail is laid out
@@ -385,12 +454,14 @@ static void place(SGRPlayerLyricsOverlay *overlay, UIView *host, SGRLyricsLayout
             q.view.frame = overlay.stage.bounds;
             q.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
             q.view.hidden = NO;
+            configureQueuePage(overlay, l);
             [q.view layoutIfNeeded];
         }
         SGRSingControlRemoveForPage(overlay.stage);
         overlay.stage.layer.mask = nil;
         SGRPlayerQueueVisibilityChanged(q);
     } else {
+        stopRiding();
         UIViewController *existingQ = objc_getAssociatedObject(overlay, &kQueuePageKey);
         if (existingQ.isViewLoaded && existingQ.view.superview == overlay.stage) {
             existingQ.view.hidden = YES;
@@ -676,7 +747,7 @@ static void setAlone(BOOL alone, BOOL animated) {
     void (^move)(void) = ^{
         if (!overlay.superview || !l.ok) return;
         place(overlay, host, l);
-        overlay.thumb.transform = thumbTransform(l);
+        overlay.thumb.transform = pageThumbTransform(l);
         // The lines take the new height in this same spring, so the sung line rides with the stage rather than
         // springing to the new anchor at the next line (SGRKaraokeView's layoutSubviews).
         [overlay.lyrics layoutIfNeeded];
@@ -718,7 +789,10 @@ static void setOpen(BOOL open, BOOL animated) {
         SGLog(@"redesign player: no artwork read yet, the lyrics stay down");
         return;
     }
-    if (!open) setAlone(NO, NO);
+    if (!open) {
+        setAlone(NO, NO);
+        stopRiding();
+    }
     NSUInteger generation = ++sg_openGeneration;
     sg_open = open;
     SGRPlayerLyricsChanged();
@@ -931,7 +1005,7 @@ static void replace(void) {
         fadeControls(YES);
     }
     place(overlay, host, l);
-    overlay.thumb.transform = thumbTransform(l);
+    overlay.thumb.transform = pageThumbTransform(l);
     overlay.cover.layer.cornerRadius = thumbRadius(l, YES);
     if (!sg_queuePage) overlay.lyrics.frame = overlay.stage.bounds;
     SGRPlayerCoverList().alpha = 0;

@@ -297,9 +297,10 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     CALayer *_solid;
     CAGradientLayer *_black;
     CALayer *_backdrop;
+    CALayer *_pageDim;
     SGRFlowLayer *_flow;
     SGRFluidLayer *_fluidLayer;
-    BOOL _watching, _deferredPalette, _sceneBackgrounded;
+    BOOL _watching, _deferredPalette, _sceneBackgrounded, _lyricsBlurred;
     UIColor *_color;          // the color asked for
     UIColor *_shownColor;     // and the one _solid paints for it (-fieldColor)
     UIColor *_paletteColor;   // the last palette's field color, shown again when the override goes
@@ -409,6 +410,13 @@ BOOL SGRArtworkSceneCanPrepare(UIWindow *window) {
     _backdrop.contentsGravity = kCAGravityResize;
     _backdrop.hidden = YES;
     [self.layer addSublayer:_backdrop];
+
+    _pageDim = [CALayer layer];
+    _pageDim.actions = noActions();
+    _pageDim.backgroundColor = UIColor.blackColor.CGColor;
+    _pageDim.opacity = 0;
+    _pageDim.hidden = YES;
+    [self.layer addSublayer:_pageDim];
     [sg_liveFields addObject:self];
     return self;
 }
@@ -452,6 +460,7 @@ BOOL SGRArtworkSceneCanPrepare(UIWindow *window) {
     _backdrop.frame = CGRectMake(0, 0, bounds.size.width, backdropHeight);
     _flow.frame = CGRectMake(0, 0, bounds.size.width, backdropHeight);
     _fluidLayer.frame = painted;
+    _pageDim.frame = painted;
     CGFloat visibleHeight = CGRectIsEmpty(painted) ? backdropHeight : MIN(backdropHeight, painted.size.height - bleed.top);
     _fluidLayer.visibleRect = CGRectMake(bleed.left, bleed.top, bounds.size.width, visibleHeight);
     [CATransaction commit];
@@ -890,8 +899,35 @@ BOOL SGRArtworkSceneCanPrepare(UIWindow *window) {
 }
 
 - (void)setLyricsBlurred:(BOOL)blurred animated:(BOOL)animated {
-    (void)blurred;
-    (void)animated;
+    _lyricsBlurred = blurred;
+    float target = blurred ? (UIAccessibilityDarkerSystemColorsEnabled() ? 0.42f : 0.28f) : 0.0f;
+    // Keep _pageDim above _backdrop/_flow/_fluidLayer but below any subview (like SGRPlayerMotionView).
+    CALayer *topBg = _fluidLayer ?: (_flow ?: _backdrop);
+    if (topBg && _pageDim.superlayer == self.layer) {
+        [self.layer insertSublayer:_pageDim above:topBg];
+    }
+    CALayer *shown = _pageDim.presentationLayer ?: _pageDim;
+    float from = _pageDim.hidden ? 0.0f : shown.opacity;
+    if (blurred) _pageDim.hidden = NO;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _pageDim.opacity = target;
+    if (animated && self.window != nil && fabsf(from - target) > 0.001f) {
+        __weak SGRArtworkField *weakSelf = self;
+        [CATransaction setCompletionBlock:^{
+            SGRArtworkField *field = weakSelf;
+            if (field && !field->_lyricsBlurred) field->_pageDim.hidden = YES;
+        }];
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        fade.fromValue = @(from);
+        fade.toValue = @(target);
+        fade.duration = SGRCrossfade;
+        fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [_pageDim addAnimation:fade forKey:@"pageDim"];
+    } else if (!blurred) {
+        _pageDim.hidden = YES;
+    }
+    [CATransaction commit];
 }
 
 @end

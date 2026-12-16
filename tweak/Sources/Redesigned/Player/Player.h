@@ -40,6 +40,7 @@ void SGRPlayerHoldField(void);
 
 // The sideways list of covers behind the player, nil until one has laid out.
 UIView *SGRPlayerCoverList(void);
+UIView *SGRPlayerShowingCover(void);
 CGRect SGRPlayerCoverFrameIn(UIView *host);
 CGRect SGRPlayerArtworkAreaIn(UIView *host);
 void SGRPlayerSetCoverHidden(BOOL hidden);
@@ -56,6 +57,10 @@ void SGRPlayerForceLandscapeLyrics(void);
 BOOL SGRPlayerLyricsAvailable(void);
 // Whether the player is showing them.
 BOOL SGRPlayerLyricsOpen(void);
+// Whether the player is showing either the lyrics page or the embedded queue page.
+BOOL SGRPlayerPageOpen(void);
+// Whether the player's lyrics/queue overlay currently holds `view` faded (cover list or floating chips).
+BOOL SGRPlayerOverlayFaded(UIView *view);
 // Shows them, or puts the cover back; does nothing when there are none to show.
 void SGRPlayerToggleLyrics(void);
 void SGRPlayerLyricsChanged(void);

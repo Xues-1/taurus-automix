@@ -17,6 +17,7 @@
 #import "Shared/PlanLabel/PlanLabel.h"
 #import "Shared/ContextMenu/MenuSettings.h"
 #import "Shared/Player/SongMenu.h"
+#import "Shared/Player/AudioQuality.h"
 #import "Shared/Lossless/SGLossless.h"
 #import "Shared/Flags/Flags.h"
 #import "Shared/Player/PlayerSettings.h"
@@ -167,6 +168,12 @@ UIViewController *SGPlayerSettingsPage(void) {
     if (native) {
         [pages addObject:SGWithSymbol(SGPageRow(@"Now playing bar", ^UIViewController *{ return SGNowPlayingBarSettingsPage(); }), @"rectangle.bottomthird.inset.filled")];
         [pages addObject:SGWithSymbol(SGPageRow(@"Queue & devices", ^UIViewController *{ return SGQueueSettingsPage(); }), @"text.line.first.and.arrowtriangle.forward")];
+        [pages addObject:SGWithSymbol(SGBlockSwitchRow(@"Audio quality", @"Show the streaming quality badge between the times",
+                                                       ^BOOL { return SGFlag(SGKeyPlayerAudioQuality, NO); },
+                                                       ^(BOOL on) {
+                                                           SGSetEnabled(SGKeyPlayerAudioQuality, on);
+                                                           SGAudioQualitySettingChanged();
+                                                       }), @"waveform")];
     } else {
         [pages addObject:SGWithSymbol(SGPageRow(@"Now playing", ^UIViewController *{ return SGRNowPlayingBarSettingsPage(); }), @"rectangle.bottomthird.inset.filled")];
     }

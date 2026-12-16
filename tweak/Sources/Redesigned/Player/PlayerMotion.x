@@ -42,6 +42,7 @@
 #import "Shared/Player/SGLastTrack.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "Player.h"
+#import "PlayerLyricLine.h"
 
 NSNotificationName const SGRPlayerBlurOpacityDidChangeNotification = @"spotifyglass.redesign.player.blurOpacityDidChange";
 static NSString *const kLyricsBlurByTrackKey = @"spotifyglass.redesign.player.lyricsBlurByTrack";
@@ -63,10 +64,16 @@ static const CGFloat kBlurByControls = 0.6, kBlurRamp = 96;
 static const NSTimeInterval kGiveUp = 5;
 // Seconds the last track's clip stays on a skip for the next one's to come in over it.
 static const NSTimeInterval kHandOver = 0.4;
-// The dim's floor and ceiling, and what the lyrics add to it.
-static const CGFloat kDimLeast = 0.04, kDimMost = 0.45, kDimLyrics = 0.10;
+// The dim's floor and ceiling, what the lyrics/queue add to it, and the normal-state soften factor.
+static const CGFloat kDimLeast = 0.10, kDimMost = 0.80, kDimLyrics = 0.15, kDimSoften = 0.7;
+static NSString *const kLyricsBlurPath = @"filters.gaussianBlur.inputRadius";
+static const CGFloat kLyricsBlurRadius = 30;
 // The frames measured for the dim besides the poster, in seconds into the clip (one past its end is skipped).
 static const double kMeasuredAt[] = {1, 2};
+
+@interface CAFilter : NSObject
++ (instancetype)filterWithType:(NSString *)type;
+@end
 
 static CGImageRef blurredFoot(CGImageRef image) {
     if (!image) return NULL;
@@ -83,12 +90,13 @@ static CGImageRef blurredFoot(CGImageRef image) {
 
 CGFloat SGRPlayerClipDim(CGFloat luminance, BOOL contrast, BOOL lyrics) {
     // White is 1, so (1 + 0.05) / (L + 0.05) >= ratio puts the clip's luminance at `most` or under.
-    CGFloat ratio = contrast ? 4.5 : 3.0, most = 1.05 / ratio - 0.05;
+    CGFloat ratio = contrast ? 7.0 : 4.5, most = 1.05 / ratio - 0.05;
     // A black layer scales the clip's encoded values, which Core Animation blends, so its linear luminance
     // goes down by about the 2.2nd power of what the layer leaves.
     CGFloat dim = luminance > most ? 1 - pow(most / luminance, 1 / 2.2) : 0;
     dim = MIN(MAX(dim, kDimLeast), kDimMost);
-    return lyrics ? dim + kDimLyrics : dim;
+    if (!lyrics && !contrast) dim *= kDimSoften;
+    return lyrics ? MIN(kDimMost, dim + kDimLyrics) : dim;
 }
 
 // Each pixel's linear luminance, of the image drawn 16 points square, onto `into` as floats.
@@ -151,6 +159,7 @@ static void refreshLyricsBlurForTrack(NSString *track);
     UIVisualEffectView *_seamBlur, *_lyricsBlur;
     CGFloat _aspect;
     BOOL _timing;   // the give-up's count is running
+    NSUInteger _blurTurn;
     UIViewPropertyAnimator *_seamBlurAnimator, *_lyricsBlurAnimator;
 }
 
@@ -237,8 +246,13 @@ static UIViewPropertyAnimator *setBlurIntensity(UIVisualEffectView *view, UIView
 - (void)updateBlurOpacity {
     _seamBlurAnimator = setBlurIntensity(_seamBlur, _seamBlurAnimator,
                                          _seamUp ? blurOpacity(SGRKeyPlayerCanvasBlurOpacity) : 0);
-    _lyricsBlurAnimator = setBlurIntensity(_lyricsBlur, _lyricsBlurAnimator,
-                                           _lyricsUp ? blurOpacity(SGRKeyPlayerLyricsBlurOpacity) : 0);
+    if (_picture.layer.filters.count) {
+        CGFloat to = _lyricsUp ? kLyricsBlurRadius * blurOpacity(SGRKeyPlayerLyricsBlurOpacity) : 0;
+        [_picture.layer setValue:@(to) forKeyPath:kLyricsBlurPath];
+    } else {
+        _lyricsBlurAnimator = setBlurIntensity(_lyricsBlur, _lyricsBlurAnimator,
+                                               _lyricsUp ? blurOpacity(SGRKeyPlayerLyricsBlurOpacity) : 0);
+    }
 }
 
 - (void)playerStateDidChange:(SPTPlayerState *)state {
@@ -366,10 +380,48 @@ static UIViewPropertyAnimator *setBlurIntensity(UIVisualEffectView *view, UIView
     }, ^(BOOL finished) { done(); });
 }
 
-// The lyrics' blur, and their share of the dim, which a layer's own animation carries over the same fade.
+// The lyrics/queue blur, and their share of the dim, which a layer's own animation carries over the same fade.
 - (void)setBlurred:(BOOL)blurred animated:(BOOL)animated {
     if (_lyricsUp == blurred) return;
     _lyricsUp = blurred;
+    NSUInteger turn = ++_blurTurn;
+    CALayer *layer = _picture.layer;
+    Class caFilter = NSClassFromString(@"CAFilter");
+    BOOL useGaussian = caFilter && [caFilter respondsToSelector:@selector(filterWithType:)] && !SGRReduceTransparency();
+    if (useGaussian && blurred && !layer.filters.count) {
+        CAFilter *blur = [caFilter filterWithType:@"gaussianBlur"];
+        if (blur) {
+            [blur setValue:@0 forKey:@"inputRadius"];
+            [blur setValue:@YES forKey:@"inputNormalizeEdges"];
+            layer.filters = @[blur];
+        }
+    }
+    if (useGaussian && layer.filters.count) {
+        id shown = [layer.presentationLayer valueForKeyPath:kLyricsBlurPath];
+        CGFloat from = [shown isKindOfClass:NSNumber.class] ? [shown doubleValue] : 0;
+        CGFloat to = blurred ? kLyricsBlurRadius * blurOpacity(SGRKeyPlayerLyricsBlurOpacity) : 0;
+        [CATransaction begin];
+        [CATransaction setDisableActions:!animated];
+        [CATransaction setAnimationDuration:SGRCrossfade];
+        [self updateDim];
+        __weak SGRPlayerMotionView *weakSelf = self;
+        [CATransaction setCompletionBlock:^{
+            SGRPlayerMotionView *view = weakSelf;
+            if (!view || view->_blurTurn != turn || view->_lyricsUp) return;
+            view->_picture.layer.filters = nil;
+        }];
+        [layer setValue:@(to) forKeyPath:kLyricsBlurPath];
+        if (animated) {
+            CABasicAnimation *ease = [CABasicAnimation animationWithKeyPath:kLyricsBlurPath];
+            ease.fromValue = @(from);
+            ease.toValue = @(to);
+            ease.duration = SGRCrossfade;
+            ease.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+            [layer addAnimation:ease forKey:@"lyricsBlur"];
+        }
+        [CATransaction commit];
+        return;
+    }
     void (^apply)(void) = ^{
         self->_lyricsBlurAnimator = setBlurIntensity(self->_lyricsBlur, self->_lyricsBlurAnimator,
                                                      blurred ? blurOpacity(SGRKeyPlayerLyricsBlurOpacity) : 0);
@@ -638,7 +690,7 @@ static NSString *currentLyricsBlurTrack(void) {
 
 static void refreshLyricsBlurForTrack(NSString *track) {
     if (!track.length) return;
-    BOOL blurred = SGRPlayerLyricsOpen() && lyricsBlurEnabledForTrack(track);
+    BOOL blurred = SGRPlayerPageOpen() && lyricsBlurEnabledForTrack(track);
     [sg_motion setBlurred:blurred animated:NO];
     SGRArtworkField *field = SGRPlayerField();
     [field setLyricsBlurred:blurred animated:NO];
@@ -678,6 +730,7 @@ static void clear(BOOL animated) {
     // Uncovered before the clip starts to fade, so the field is there under it.
     cover(NO);
     holdField();
+    SGRPlayerLyricClipChanged();
     animated = animated && seen(old);
     updateCoverVisibility(animated);
     SGRPlayerVisualiserUpdate();
@@ -704,9 +757,10 @@ static void show(NSString *track, NSURL *file) {
         sg_motionFile = file;
         sg_motionPoster = poster;
         SGRPlayerVisualiserUpdate();
+        SGRPlayerLyricClipChanged();
         layOut();
         holdField();
-        BOOL blurLyrics = SGRPlayerLyricsOpen() && lyricsBlurEnabledForTrack(track);
+        BOOL blurLyrics = SGRPlayerPageOpen() && lyricsBlurEnabledForTrack(track);
         [sg_motion setBlurred:blurLyrics animated:NO];
         BOOL animated = seen(sg_motion);
         [motion appear:animated then:^{
@@ -719,11 +773,15 @@ static void show(NSString *track, NSURL *file) {
 
 void SGRPlayerMotionLyricsChanged(void) {
     NSString *track = currentLyricsBlurTrack();
-    BOOL blurred = SGRPlayerLyricsOpen() && lyricsBlurEnabledForTrack(track);
-    [sg_motion setBlurred:blurred animated:NO];
+    BOOL blurred = SGRPlayerPageOpen() && lyricsBlurEnabledForTrack(track);
+    BOOL animated = sg_motion.window != nil;
+    [sg_motion setBlurred:blurred animated:animated];
     SGRArtworkField *field = SGRPlayerField();
-    [field setLyricsBlurred:blurred animated:NO];
+    [field setLyricsBlurred:blurred animated:field.window != nil];
     SGRPlayerVisualiserUpdate();
+}
+
+void SGRPlayerMotionLineMoved(void) {
 }
 
 static void videoSurface(id unit, BOOL attached) {
@@ -744,7 +802,7 @@ static void videoSurface(id unit, BOOL attached) {
 static BOOL beginTrack(NSString *track) {
     sg_track = track;
     sg_begun++;
-    BOOL blurLyrics = SGRPlayerLyricsOpen() && lyricsBlurEnabledForTrack(track);
+    BOOL blurLyrics = SGRPlayerPageOpen() && lyricsBlurEnabledForTrack(track);
     [sg_motion setBlurred:blurLyrics animated:NO];
     [SGRPlayerField() setLyricsBlurred:blurLyrics animated:NO];
     SGRPlayerVisualiserUpdate();

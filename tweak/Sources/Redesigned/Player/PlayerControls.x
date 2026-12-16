@@ -22,6 +22,7 @@
 #import "Redesigned/Kit/SGRRefinements.h"
 #import "Shared/Haptics/Haptics.h"
 #import "Shared/Lyrics/Lyrics.h"
+#import "Shared/Player/AudioQuality.h"
 #import "Shared/Player/PlayerState.h"
 #import "Player.h"
 #import "PlayerMix.h"
@@ -531,6 +532,7 @@ static const CGFloat kSeekTrackRest = 7, kSeekTrackHeld = 18;
     watchSlider(host);
     UILabel *taken = monospaced(host, @"now-playing-time-take-label-internal", &kTakeKey);
     monospaced(host, @"now-playing-time-remaning-label-internal", &kRemainingKey);
+    SGAudioQualityPlaceRedesignedBadge(host, 0);
     // Whether Spotify's font has digits of one width shows in the descriptor's feature settings.
     if (!taken) return;
     static dispatch_once_t once;

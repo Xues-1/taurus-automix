@@ -1,11 +1,14 @@
 #import "Core/SGCore.h"
 #import "Core/SGTopController.h"
+#import "Redesigned/Kit/SGRKit.h"
 #import "Shared/Navigation/Links.h"
 #import "Shared/LibrarySearch/SGRLibrarySongIndex.h"
 #import "LibrarySongSearchView.h"
 
-static const CGFloat kHeaderHeight = 36.0;
-static const CGFloat kRowHeight = 58.0;
+static const CGFloat kHeaderHeight = 32.0;
+static const CGFloat kRowHeight = 56.0;
+static const CGFloat kArtSize = 48.0;
+static const CGFloat kTextGap = 12.0;
 static const NSUInteger kInlineLimit = 5;
 
 static NSCache<NSString *, UIImage *> *artworkCache(void) {
@@ -94,36 +97,38 @@ static UIMenu *trackContextMenu(SGRLibraryTrack *track) {
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     _artView = [UIImageView new];
     _artView.backgroundColor = [UIColor colorWithWhite:1 alpha:0.08];
-    _artView.layer.cornerRadius = 6;
+    _artView.layer.cornerRadius = SGRRadiusThumb;
     _artView.layer.cornerCurve = kCACornerCurveContinuous;
     _artView.clipsToBounds = YES;
     [self addSubview:_artView];
 
     _titleLabel = [UILabel new];
-    _titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
-    _titleLabel.textColor = UIColor.labelColor;
+    _titleLabel.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightMedium];
+    _titleLabel.textColor = SGRPrimary();
     [self addSubview:_titleLabel];
 
     _explicitView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"e.square.fill"]];
-    _explicitView.tintColor = UIColor.secondaryLabelColor;
+    _explicitView.tintColor = SGRSecondary();
     _explicitView.contentMode = UIViewContentModeScaleAspectFit;
     [self addSubview:_explicitView];
 
     _subtitleLabel = [UILabel new];
     _subtitleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
-    _subtitleLabel.textColor = UIColor.secondaryLabelColor;
+    _subtitleLabel.textColor = SGRSecondary();
     [self addSubview:_subtitleLabel];
 
     _moreButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_moreButton setImage:[UIImage systemImageNamed:@"ellipsis"] forState:UIControlStateNormal];
-    _moreButton.tintColor = UIColor.secondaryLabelColor;
+    UIImageSymbolConfiguration *moreCfg = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightMedium];
+    [_moreButton setImage:[UIImage systemImageNamed:@"ellipsis" withConfiguration:moreCfg] forState:UIControlStateNormal];
+    _moreButton.tintColor = SGRSecondary();
     _moreButton.showsMenuAsPrimaryAction = YES;
     [self addSubview:_moreButton];
 
     _separator = [UIView new];
-    _separator.backgroundColor = [UIColor colorWithWhite:1 alpha:0.12];
+    _separator.backgroundColor = SGRHairline();
     [self addSubview:_separator];
 
     [self addTarget:self action:@selector(touchDown) forControlEvents:UIControlEventTouchDown];
@@ -155,14 +160,20 @@ static UIMenu *trackContextMenu(SGRLibraryTrack *track) {
     [super layoutSubviews];
     CGFloat w = self.bounds.size.width;
     CGFloat h = self.bounds.size.height;
-    CGFloat artSize = 44;
-    _artView.frame = CGRectMake(16, round((h - artSize) / 2), artSize, artSize);
-
+    BOOL rtl = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat margin = SGRSideMargin;
     CGFloat moreSize = 32;
-    _moreButton.frame = CGRectMake(w - 16 - moreSize, round((h - moreSize) / 2), moreSize, moreSize);
 
-    CGFloat textX = CGRectGetMaxX(_artView.frame) + 12;
-    CGFloat textMaxX = CGRectGetMinX(_moreButton.frame) - 8;
+    if (rtl) {
+        _artView.frame = CGRectMake(w - margin - kArtSize, round((h - kArtSize) / 2), kArtSize, kArtSize);
+        _moreButton.frame = CGRectMake(margin, round((h - moreSize) / 2), moreSize, moreSize);
+    } else {
+        _artView.frame = CGRectMake(margin, round((h - kArtSize) / 2), kArtSize, kArtSize);
+        _moreButton.frame = CGRectMake(w - margin - moreSize, round((h - moreSize) / 2), moreSize, moreSize);
+    }
+
+    CGFloat textX = rtl ? (CGRectGetMaxX(_moreButton.frame) + 8) : (CGRectGetMaxX(_artView.frame) + kTextGap);
+    CGFloat textMaxX = rtl ? (CGRectGetMinX(_artView.frame) - kTextGap) : (CGRectGetMinX(_moreButton.frame) - 8);
     CGFloat textW = MAX(0, textMaxX - textX);
 
     CGFloat titleH = ceil(_titleLabel.font.lineHeight);
@@ -170,18 +181,25 @@ static UIMenu *trackContextMenu(SGRLibraryTrack *track) {
     CGFloat topY = round((h - (titleH + 2 + subH)) / 2);
 
     if (!_explicitView.hidden) {
-        CGFloat exSize = 14;
+        CGFloat exSize = 13;
         CGSize needed = [_titleLabel sizeThatFits:CGSizeMake(MAX(0, textW - exSize - 5), titleH)];
         CGFloat usedTitleW = MIN(needed.width, MAX(0, textW - exSize - 5));
-        _titleLabel.frame = CGRectMake(textX, topY, usedTitleW, titleH);
-        _explicitView.frame = CGRectMake(CGRectGetMaxX(_titleLabel.frame) + 5, topY + round((titleH - exSize) / 2), exSize, exSize);
+        if (rtl) {
+            _titleLabel.frame = CGRectMake(textMaxX - usedTitleW, topY, usedTitleW, titleH);
+            _explicitView.frame = CGRectMake(CGRectGetMinX(_titleLabel.frame) - 5 - exSize, topY + round((titleH - exSize) / 2), exSize, exSize);
+        } else {
+            _titleLabel.frame = CGRectMake(textX, topY, usedTitleW, titleH);
+            _explicitView.frame = CGRectMake(CGRectGetMaxX(_titleLabel.frame) + 5, topY + round((titleH - exSize) / 2), exSize, exSize);
+        }
     } else {
         _titleLabel.frame = CGRectMake(textX, topY, textW, titleH);
     }
     _subtitleLabel.frame = CGRectMake(textX, topY + titleH + 2, textW, subH);
 
-    CGFloat px = 1.0 / UIScreen.mainScreen.scale;
-    _separator.frame = CGRectMake(textX, h - px, w - textX - 16, px);
+    CGFloat px = 1.0 / MAX(1.0, self.window.screen.scale ?: UIScreen.mainScreen.scale);
+    CGFloat sepLeft = rtl ? 0 : CGRectGetMaxX(_artView.frame) + kTextGap;
+    CGFloat sepRight = rtl ? CGRectGetMinX(_artView.frame) - kTextGap : w;
+    _separator.frame = CGRectMake(sepLeft, h - px, MAX(0, sepRight - sepLeft), px);
 }
 @end
 
@@ -197,16 +215,17 @@ static UIMenu *trackContextMenu(SGRLibraryTrack *track) {
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.backgroundColor = UIColor.clearColor;
     _headerLabel = [UILabel new];
     _headerLabel.text = @"Songs";
-    _headerLabel.font = [UIFont systemFontOfSize:20 weight:UIFontWeightBold];
-    _headerLabel.textColor = UIColor.labelColor;
+    _headerLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    _headerLabel.textColor = SGRPrimary();
     [self addSubview:_headerLabel];
 
     _seeAllButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    _seeAllButton.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
-    [_seeAllButton setTitleColor:UIColor.secondaryLabelColor forState:UIControlStateNormal];
+    _seeAllButton.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+    [_seeAllButton setTitleColor:SGRSecondary() forState:UIControlStateNormal];
     [_seeAllButton addTarget:self action:@selector(seeAllTapped) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:_seeAllButton];
 
@@ -259,10 +278,19 @@ static UIMenu *trackContextMenu(SGRLibraryTrack *track) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat w = self.bounds.size.width;
-    _headerLabel.frame = CGRectMake(16, 4, MAX(0, w - 140), kHeaderHeight - 4);
+    BOOL rtl = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat margin = SGRSideMargin;
     [_seeAllButton sizeToFit];
     CGFloat btnW = _seeAllButton.bounds.size.width;
-    _seeAllButton.frame = CGRectMake(w - 16 - btnW, 4, btnW, kHeaderHeight - 4);
+    if (rtl) {
+        _seeAllButton.frame = CGRectMake(margin, 2, btnW, kHeaderHeight - 2);
+        CGFloat hdrX = margin + (_seeAllButton.hidden ? 0 : btnW + 8);
+        _headerLabel.frame = CGRectMake(hdrX, 2, MAX(0, w - margin - hdrX), kHeaderHeight - 2);
+    } else {
+        CGFloat hdrW = MAX(0, w - margin * 2 - (_seeAllButton.hidden ? 0 : btnW + 8));
+        _headerLabel.frame = CGRectMake(margin, 2, hdrW, kHeaderHeight - 2);
+        _seeAllButton.frame = CGRectMake(w - margin - btnW, 2, btnW, kHeaderHeight - 2);
+    }
 
     NSUInteger shown = MIN(_allMatches.count, kInlineLimit);
     CGFloat y = kHeaderHeight;
@@ -288,6 +316,8 @@ static UIMenu *trackContextMenu(SGRLibraryTrack *track) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    self.tableView.backgroundColor = SGRNeutralField();
     self.tableView.rowHeight = kRowHeight;
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
 }

@@ -19,13 +19,18 @@ static inline BOOL SGLosslessFooterPlace(UITableView *table, UIControl *row, CGF
         }
         [box addSubview:row];
     }
-    row.frame = CGRectMake(0, 0, width, rowHeight);
     BOOL changed = table.tableFooterView != box ||
-        fabs(box.frame.size.width - width) > 0.5 || fabs(box.frame.size.height - rowHeight) > 0.5;
-    box.frame = CGRectMake(0, 0, width, rowHeight);
+        fabs(box.bounds.size.width - width) > 0.5 || fabs(box.bounds.size.height - rowHeight) > 0.5;
     if (changed) {
-        table.tableFooterView = box;
-        [table invalidateIntrinsicContentSize];
+        [UIView performWithoutAnimation:^{
+            box.frame = CGRectMake(0, 0, width, rowHeight);
+            row.frame = box.bounds;
+            table.tableFooterView = box;
+            [table invalidateIntrinsicContentSize];
+            [table layoutIfNeeded];
+        }];
+    } else if (!CGRectEqualToRect(row.frame, box.bounds)) {
+        row.frame = box.bounds;
     }
     return YES;
 }

@@ -90,6 +90,7 @@ static UIFont *rowFont(void) {
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     UIColor *secondary = [UIColor colorWithWhite:1 alpha:UIAccessibilityDarkerSystemColorsEnabled() ? 0.80 : 0.65];
     _icon = [[UIImageView alloc] initWithImage:cloudGlyph(secondary)];
     _icon.contentMode = UIViewContentModeCenter;
@@ -113,9 +114,10 @@ static UIFont *rowFont(void) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat width = self.bounds.size.width;
-    _icon.frame = CGRectMake(kSideMargin, (kRowHeight - kIconSide) / 2, kIconSide, kIconSide);
+    CGFloat height = self.bounds.size.height;
+    _icon.frame = CGRectMake(kSideMargin, round((height - kIconSide) / 2), kIconSide, kIconSide);
     CGFloat titleX = kSideMargin + kIconSide + kSideMargin;
-    _title.frame = CGRectMake(titleX, 0, MAX(0, width - titleX - kSideMargin), kRowHeight);
+    _title.frame = CGRectMake(titleX, 0, MAX(0, width - titleX - kSideMargin), height);
 }
 
 - (void)highlight {
@@ -210,15 +212,19 @@ static void install(UIViewController *menu) {
     UITableView *table = findTable(root, 0);
     CGFloat width = table.bounds.size.width;
     if (width <= 0) return;
+    NSInteger rows = 0;
+    for (NSInteger section = 0; section < table.numberOfSections; section++) rows += [table numberOfRowsInSection:section];
+    if (!rows) return;
+    CGFloat height = MAX(kRowHeight, [UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight + 24);
     SGLosslessDownloadRow *row = objc_getAssociatedObject(menu, &kRowKey);
     BOOL created = !row;
     if (created) {
-        row = [[SGLosslessDownloadRow alloc] initWithFrame:CGRectMake(0, 0, width, kRowHeight)];
+        row = [[SGLosslessDownloadRow alloc] initWithFrame:CGRectMake(0, 0, width, height)];
         row.tag = 1;   // sole row in the shared footer box (SGLosslessFooter.h)
         row.menu = menu;
     }
     // The single download row lives in the footer. Called on every layout so it returns when Spotify replaces the footer or the table changes width.
-    if (!SGLosslessFooterPlace(table, row, width, kRowHeight)) {
+    if (!SGLosslessFooterPlace(table, row, width, height)) {
         if (created) {
             SGLog(@"lossless: the menu's footer is %@, Download lossless left out", NSStringFromClass(table.tableFooterView.class));
             objc_setAssociatedObject(menu, &kDecidedKey, @NO, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
