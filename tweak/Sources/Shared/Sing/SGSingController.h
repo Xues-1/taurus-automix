@@ -2,6 +2,10 @@
 #import <Foundation/Foundation.h>
 #include "SGSingLevel.h"
 @class SPTPlayerState;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 extern NSString *const SGSingDidChangeNotification;
 typedef NS_ENUM(NSUInteger, SGSingState) {
     SGSingUnavailable, SGSingIdle, SGSingPreparing, SGSingActive, SGSingDraining, SGSingFailed,
@@ -54,3 +58,7 @@ double SGSingSpatialRoom(void);
 double SGSingSpatialFront(void);
 double SGSingSpatialWidth(void);
 void SGSetSingSpatialSound(double meters, double roomPercent, double frontSeconds, double widthPercent);
+
+#ifdef __cplusplus
+}
+#endif
