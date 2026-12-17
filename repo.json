@@ -1,0 +1,40 @@
+{
+  "name": "Retrine",
+  "identifier": "app.retrine.source",
+  "subtitle": "Retrine for Spotify (AutoMix + Lossless)",
+  "description": "Latest Retrine Spotify IPA releases from Xues-1/taurus-automix.",
+  "website": "https://github.com/Xues-1/taurus-automix",
+  "iconURL": "https://raw.githubusercontent.com/Xues-1/taurus-automix/feat/retrine-base/docs/icon.png",
+  "tintColor": "#1DB954",
+  "apps": [
+    {
+      "name": "Spotify (Retrine)",
+      "bundleIdentifier": "app.retrine.player",
+      "developerName": "Xues-1",
+      "subtitle": "Retrine + AutoMix + Lossless (Spotify 9.2.0)",
+      "localizedDescription": "Retrine for Spotify 9.2.0 with Dual-Deck AutoMix, Soulseek lossless downloads, tracklist swipe fix, system liked-song star sync, and queue row swipe.",
+      "iconURL": "https://raw.githubusercontent.com/Xues-1/taurus-automix/feat/retrine-base/docs/icon.png",
+      "tintColor": "#1DB954",
+      "category": "entertainment",
+      "version": "9.2.0",
+      "buildVersion": "920002054",
+      "versionDate": "2026-12-16T23:53:54Z",
+      "versionDescription": "Retrine Polish v1 (Spotify 9.2.0 + FLEX): tracklist swipe UI fix, Control Center/Lock Screen liked-song star sync, and Queue row left-to-right swipe + settings.",
+      "downloadURL": "https://github.com/Xues-1/taurus-automix/releases/download/retrine-polish-v1/retrine-1.0.2-beta.5-pixie-spotify-9.2.0.ipa",
+      "size": 162998296,
+      "minOSVersion": "16.1",
+      "versions": [
+        {
+          "version": "9.2.0",
+          "buildVersion": "920002054",
+          "date": "2026-12-16T23:53:54Z",
+          "localizedDescription": "Retrine Polish v1 (Spotify 9.2.0 + FLEX): tracklist swipe UI fix, Control Center/Lock Screen liked-song star sync, and Queue row left-to-right swipe + settings.",
+          "downloadURL": "https://github.com/Xues-1/taurus-automix/releases/download/retrine-polish-v1/retrine-1.0.2-beta.5-pixie-spotify-9.2.0.ipa",
+          "size": 162998296,
+          "minOSVersion": "16.1"
+        }
+      ]
+    }
+  ],
+  "news": []
+}
