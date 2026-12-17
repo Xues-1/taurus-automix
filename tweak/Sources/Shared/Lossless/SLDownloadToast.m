@@ -153,6 +153,26 @@ static NSString *slDuration(double seconds) {
     } completion:nil];
 }
 
++ (instancetype)showNoticeWithTitle:(NSString *)title message:(NSString *)message failed:(BOOL)failed tap:(void (^)(void))tap {
+    [sg_current dismissAnimated:NO];
+    SLDownloadToast *toast = [SLDownloadToast new];
+    sg_current = toast;
+    [toast buildWithTitle:title artist:nil];
+    [toast finishWithTitle:title message:message failed:failed tap:tap];
+    return toast;
+}
+
+- (void)updateHeaderTitle:(NSString *)title status:(NSString *)status {
+    if (_finished || _gone || !_view) return;
+    _view.title.text = title;
+    if (status != nil) _view.status.text = status;
+    _transferStart = 0;
+    _smoothedETA = -1;
+    _view.bar.hidden = YES;
+    [_view.bar setProgress:0 animated:NO];
+    [self place];
+}
+
 - (void)setCover:(UIImage *)cover {
     _cover = cover;
     if (!cover || !_view) return;
@@ -235,7 +255,10 @@ static NSString *slDuration(double seconds) {
 }
 
 - (void)cancel {
+    void (^onCancel)(void) = self.onCancel;
+    self.onCancel = nil;
     [self.operation cancel];
+    if (onCancel) onCancel();
     [self dismiss];
 }
 

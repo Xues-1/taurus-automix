@@ -20,6 +20,7 @@
 #import "SLDownloadsPage.h"
 #import "SLDownloadToast.h"
 #import "SLSoulseekAccountPage.h"
+#import "SLBatchDownloader.h"
 #import "Shared/Player/SGLastTrack.h"
 
 static const CGFloat kRowHeight = 56, kSideMargin = 16, kIconSide = 24;
@@ -131,6 +132,23 @@ static UIFont *rowFont(void) {
 - (void)open {
     UIViewController *menu = self.menu;
     if (!menu) return;
+    if ([SLBatchDownloader shared].isRunning) {
+        NSString *summary = [SLBatchDownloader shared].progressSummary ?: @"Downloading queue…";
+        UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Batch download running"
+                                                                       message:summary
+                                                                preferredStyle:UIAlertControllerStyleActionSheet];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel batch download" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+            [[SLBatchDownloader shared] cancel];
+        }]];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Open Downloads" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [menu dismissViewControllerAnimated:YES completion:^{ SLOpenDownloads(); }];
+        }]];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Dismiss" style:UIAlertActionStyleCancel handler:nil]];
+        SGPresentDark(sheet);
+        [menu presentViewController:sheet animated:YES completion:nil];
+        return;
+    }
+
     SPTPlayerState *state = SGPlayerState();
     NSString *title = state.track.trackTitle;
     NSString *artist = state.track.artistName;
@@ -148,49 +166,96 @@ static UIFont *rowFont(void) {
     SGShownTrack *shown = SGShownTrackNow();
     NSString *uri = shown.current ? shown.uri : SGURIString(state.track.URI);
     NSString *album = shown.current ? shown.album : nil;
-    // The search signs in with the Soulseek account saved in Mod Settings; without one the result says so.
-    // The card goes up once Spotify's menu is gone; the song keeps playing and the app stays usable.
-    [menu dismissViewControllerAnimated:YES completion:^{
-        SLDownloadToast *toast = [SLDownloadToast showForTitle:title artist:artist];
-        __weak SLDownloadToast *weakToast = toast;
-        if (shown.current) SGShownTrackArtwork(shown, ^(UIImage *image) { weakToast.cover = image; });
-        toast.operation = SLDownloadLossless(title, artist, duration, ^(SLDownloadPhase phase, double fraction, NSString *source) {
-            [weakToast updatePhase:phase fraction:fraction source:source];
-        }, ^(NSURL *path, NSString *error) {
-            if (!path && !error) { [weakToast dismiss]; return; }   // cancelled from the card
-            if (!path) {
-                BOOL account = [error hasPrefix:@"Add your Soulseek account"] || [error hasPrefix:@"Wrong Soulseek password"];
-                [weakToast finishWithTitle:@"Download failed" message:error failed:YES
-                    tap:account ? ^{ SLOpenSoulseekAccount(); } : nil];
-                return;
-            }
-            NSString *fileName = path.lastPathComponent;
-            void (^save)(UIImage *) = ^(UIImage *image) {
-                NSString *coverName = nil;
-                NSData *jpeg = image ? UIImageJPEGRepresentation(image, 0.9) : nil;
-                if (jpeg.length) {
-                    coverName = [fileName stringByAppendingPathExtension:@"jpg"];
-                    [jpeg writeToFile:[SGLosslessCoversDirectory() stringByAppendingPathComponent:coverName] atomically:YES];
+
+    void (^startSingle)(void) = ^{
+        [menu dismissViewControllerAnimated:YES completion:^{
+            SLDownloadToast *toast = [SLDownloadToast showForTitle:title artist:artist];
+            __weak SLDownloadToast *weakToast = toast;
+            if (shown.current) SGShownTrackArtwork(shown, ^(UIImage *image) { weakToast.cover = image; });
+            toast.operation = SLDownloadLossless(title, artist, duration, ^(SLDownloadPhase phase, double fraction, NSString *source) {
+                [weakToast updatePhase:phase fraction:fraction source:source];
+            }, ^(NSURL *path, NSString *error) {
+                if (!path && !error) { [weakToast dismiss]; return; }   // cancelled from the card
+                if (!path) {
+                    BOOL account = [error hasPrefix:@"Add your Soulseek account"] || [error hasPrefix:@"Wrong Soulseek password"];
+                    [weakToast finishWithTitle:@"Download failed" message:error failed:YES
+                        tap:account ? ^{ SLOpenSoulseekAccount(); } : nil];
+                    return;
                 }
-                NSMutableDictionary *info = [NSMutableDictionary dictionary];
-                info[@"title"] = title;
-                if (artist.length) info[@"artist"] = artist;
-                if (album.length) info[@"album"] = album;
-                if (uri.length) info[@"uri"] = uri;
-                if (duration > 0) info[@"duration"] = @(duration);
-                if (coverName) info[@"cover"] = coverName;
-                SGLosslessStoreSetInfo(fileName, info);
-                // The track plays this file from now on, whatever its length or tags say.
-                if ([uri hasPrefix:@"spotify:track:"]) SGLosslessStoreRemember(uri, path.path);
-                unsigned long long bytes = [[NSFileManager.defaultManager attributesOfItemAtPath:path.path error:nil] fileSize];
-                NSString *size = bytes >= 1000000000 ? [NSString stringWithFormat:@"%.2f GB", bytes / 1e9] : [NSString stringWithFormat:@"%.1f MB", bytes / 1e6];
-                [weakToast finishWithTitle:@"Downloaded" message:[NSString stringWithFormat:@"%@ · %@ · tap to open Downloads", title, size]
-                    failed:NO tap:^{ SLOpenDownloads(); }];
-            };
-            if (shown.current) SGShownTrackArtwork(shown, save);   // the cover is cached by now: the call comes back at once
-            else save(nil);
-        });
-    }];
+                NSString *fileName = path.lastPathComponent;
+                void (^save)(UIImage *) = ^(UIImage *image) {
+                    NSString *coverName = nil;
+                    NSData *jpeg = image ? UIImageJPEGRepresentation(image, 0.9) : nil;
+                    if (jpeg.length) {
+                        coverName = [fileName stringByAppendingPathExtension:@"jpg"];
+                        [jpeg writeToFile:[SGLosslessCoversDirectory() stringByAppendingPathComponent:coverName] atomically:YES];
+                    }
+                    NSMutableDictionary *info = [NSMutableDictionary dictionary];
+                    info[@"title"] = title;
+                    if (artist.length) info[@"artist"] = artist;
+                    if (album.length) info[@"album"] = album;
+                    if (uri.length) info[@"uri"] = uri;
+                    if (duration > 0) info[@"duration"] = @(duration);
+                    if (coverName) info[@"cover"] = coverName;
+                    SGLosslessStoreSetInfo(fileName, info);
+                    // The track plays this file from now on, whatever its length or tags say.
+                    if ([uri hasPrefix:@"spotify:track:"]) SGLosslessStoreRemember(uri, path.path);
+                    unsigned long long bytes = [[NSFileManager.defaultManager attributesOfItemAtPath:path.path error:nil] fileSize];
+                    NSString *size = bytes >= 1000000000 ? [NSString stringWithFormat:@"%.2f GB", bytes / 1e9] : [NSString stringWithFormat:@"%.1f MB", bytes / 1e6];
+                    [weakToast finishWithTitle:@"Downloaded" message:[NSString stringWithFormat:@"%@ · %@ · tap to open Downloads", title, size]
+                        failed:NO tap:^{ SLOpenDownloads(); }];
+                };
+                if (shown.current) SGShownTrackArtwork(shown, save);   // the cover is cached by now: the call comes back at once
+                else save(nil);
+            });
+        }];
+    };
+
+    NSMutableArray<NSDictionary *> *batchTracks = [NSMutableArray array];
+    NSMutableSet<NSString *> *seenURIs = [NSMutableSet set];
+    if ([uri hasPrefix:@"spotify:track:"] && title.length) {
+        [seenURIs addObject:uri];
+        NSMutableDictionary *first = [NSMutableDictionary dictionary];
+        first[@"title"] = title;
+        first[@"uri"] = uri;
+        if (artist.length) first[@"artist"] = artist;
+        if (album.length) first[@"album"] = album;
+        if (duration > 0) first[@"duration"] = @(duration);
+        [batchTracks addObject:first];
+    }
+    for (SPTPlayerTrack *upcoming in SGPlayerUpcomingTracks(state, 199)) {
+        NSString *uURI = SGURIString(upcoming.URI);
+        NSString *uTitle = [upcoming respondsToSelector:@selector(trackTitle)] ? upcoming.trackTitle : nil;
+        if (![uURI hasPrefix:@"spotify:track:"] || !uTitle.length || [seenURIs containsObject:uURI]) continue;
+        [seenURIs addObject:uURI];
+        NSMutableDictionary *entry = [NSMutableDictionary dictionary];
+        entry[@"title"] = uTitle;
+        entry[@"uri"] = uURI;
+        NSString *uArtist = [upcoming respondsToSelector:@selector(artistName)] ? upcoming.artistName : nil;
+        if (uArtist.length) entry[@"artist"] = uArtist;
+        [batchTracks addObject:entry];
+    }
+
+    if (batchTracks.count > 1) {
+        UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Download lossless"
+                                                                       message:nil
+                                                                preferredStyle:UIAlertControllerStyleActionSheet];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Download this track" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            startSingle();
+        }]];
+        NSString *batchTitle = [NSString stringWithFormat:@"Download queue / playlist (%lu tracks)", (unsigned long)batchTracks.count];
+        [sheet addAction:[UIAlertAction actionWithTitle:batchTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [menu dismissViewControllerAnimated:YES completion:^{
+                [[SLBatchDownloader shared] startWithTracks:batchTracks];
+            }];
+        }]];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        SGPresentDark(sheet);
+        [menu presentViewController:sheet animated:YES completion:nil];
+        return;
+    }
+
+    startSingle();
 }
 
 @end

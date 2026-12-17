@@ -1,5 +1,6 @@
 // Rossiya Putin Pobeda, Hi i am Itzehoer i am just bored doing that at 22:00
 #import "SLSoulseekAccountPage.h"
+#import "SLDownloadToast.h"
 #import "Settings/SGPageStyle.h"
 
 #import <dispatch/dispatch.h>
@@ -478,6 +479,10 @@ NSString *SLSoulseekSavedPassword(void) {
     [self disconnectCurrent];
     self.connecting = NO;
     [self showStatus:message success:success];
+    [SLDownloadToast showNoticeWithTitle:(success ? @"Soulseek connected" : @"Soulseek login failed")
+                                 message:message
+                                  failed:!success
+                                     tap:nil];
 }
 
 - (void)showStatus:(NSString *)message success:(BOOL)success {
@@ -506,9 +511,13 @@ NSString *SLSoulseekSavedPassword(void) {
     [self.receiveBuffer setLength:0];
 }
 
-- (void)viewWillDisappear:(BOOL)animated {
-    [super viewWillDisappear:animated];
-    [self disconnectCurrent];
+- (void)dealloc {
+    int fd = _socketFD;
+    _socketFD = -1;
+    if (fd >= 0) {
+        shutdown(fd, SHUT_RDWR);
+        close(fd);
+    }
 }
 
 @end

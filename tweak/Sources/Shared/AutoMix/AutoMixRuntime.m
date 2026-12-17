@@ -75,6 +75,9 @@ static void setStatus(NSString *status) {
     [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixStatusDidChangeNotification object:nil];
 }
 
+static NSString *sg_lastWriteKey;
+static NSTimeInterval sg_lastWriteTime = 0;
+
 static BOOL writePreferences(BOOL automix, BOOL crossfade, NSInteger time) {
     if (!available(sg_preferences)) return NO;
     sg_writing = YES;
@@ -188,8 +191,11 @@ static void apply(void) {
     id track = get(sg_state, @"track");
     id future = get(sg_state, @"future");
     id nextTrack = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
+    NSString *curURI = SGURIString(get(track, @"URI")) ?: @"";
+    NSString *nextURI = SGURIString(get(nextTrack, @"URI")) ?: @"";
     BOOL planned = SGAutoMixHasTransition(metadata(track));
     BOOL beat = SGAutoMixUsesBeatMatching();
+    BOOL nativeAutomixOn = readBool(sg_preferences, @"audioAutomix");
 
     NSString *blendReason = nil;
     BOOL isClash = NO;
@@ -200,17 +206,26 @@ static void apply(void) {
     BOOL echoMode = (beat && !planned && isClash && SGAutoMixEchoOutEnabled());
     if (echoMode) blendSecs = 1;
 
-    BOOL fade = !beat || !planned;
-    NSInteger time = fade ? blendSecs * 1000 : 0;
-    NSString *signature = [NSString stringWithFormat:@"%d:%d:%ld", beat, fade, (long)time];
-    if (![signature isEqualToString:sg_applied]) {
+    BOOL desiredAutomix = beat || nativeAutomixOn;
+    BOOL fade = !(beat && planned);
+    NSInteger time = (beat && planned) ? readTime(sg_preferences) : (fade ? blendSecs * 1000 : 0);
+    if (beat && !planned && nativeAutomixOn && time <= 0) {
+        time = readTime(sg_preferences);
+    }
+    NSString *signature = [NSString stringWithFormat:@"%d:%d:%ld", desiredAutomix, fade, (long)time];
+    NSString *writeKey = [NSString stringWithFormat:@"%@|%@|%@", curURI, nextURI, signature];
+    NSTimeInterval nowTime = NSProcessInfo.processInfo.systemUptime;
+    BOOL recentlyWroteSamePair = [writeKey isEqualToString:sg_lastWriteKey] && (nowTime - sg_lastWriteTime) < 1.5;
+    if (![signature isEqualToString:sg_applied] && !recentlyWroteSamePair) {
         if (!snapshot()) {
-            NSDictionary *saved = @{@"automix": @(readBool(sg_preferences, @"audioAutomix")),
+            NSDictionary *saved = @{@"automix": @(nativeAutomixOn),
                 @"crossfade": @(readBool(sg_preferences, @"audioCrossfade")), @"time": @(readTime(sg_preferences))};
             [NSUserDefaults.standardUserDefaults setObject:saved forKey:kSavedPreferences];
         }
-        if (!writePreferences(beat, fade, time)) { setStatus(@"Spotify's playback preferences unavailable"); return; }
+        if (!writePreferences(desiredAutomix, fade, time)) { setStatus(@"Spotify's playback preferences unavailable"); return; }
         sg_applied = signature;
+        sg_lastWriteKey = writeKey;
+        sg_lastWriteTime = nowTime;
     }
 
     SEL durSel = NSSelectorFromString(@"duration");
@@ -426,9 +441,8 @@ void SGAutoMixPlayerStateChanged(id state) {
 }
 
 void SGAutoMixSwitchToCrossfadeFallback(void) {
-    SGSetInt(SGKeyAutoMixStyle, 1);
+    SGLog(@"automix: context fell back to Crossfade (preserving beat-matched style)");
     SGAutoMixSettingsChanged();
-    SGLog(@"automix: switched to Crossfade fallback");
 }
 
 void SGAutoMixTriggerSmartShuffle(BOOL interactive) {

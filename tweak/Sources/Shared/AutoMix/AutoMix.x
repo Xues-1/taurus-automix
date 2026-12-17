@@ -102,8 +102,7 @@ void SGAutoMixReconcile(void) {
 }
 
 SGAutoMixStyle SGAutoMixCurrentStyle(void) {
-    SGTransitionSettings s;
-    if (SGFlag(SGKeyAutoMix, NO) && SGTransitionSettingsRead(&s)) return s.automix ? SGAutoMixBeatMatched : SGAutoMixCrossfade;
+    if (SGFlag(SGKeyAutoMix, NO)) return SGInt(SGKeyAutoMixStyle, SGAutoMixBeatMatched);
     return SGInt(SGKeyAutoMixStyle, SGAutoMixBeatMatched);
 }
 
@@ -506,6 +505,7 @@ NSDictionary *SGAutoMixProbeCommand(NSDictionary *p, NSString **error) {
         if (rcOK) %init(SGAutoMixTier1RemoteConfig);
         sg_tier1Supported = espOK && rcOK;
         if (sg_tier1Supported) {
+            SGLog(@"automix: Tier 1 ABI active (esp=%d rc=%d)", espOK, rcOK);
             if (SGAutoMixEnabled()) {
                 SGFlagForcer force = ^id(NSString *key) {
                     return SGAutoMixForcedFlagValue(key);

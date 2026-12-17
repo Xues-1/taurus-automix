@@ -34,10 +34,6 @@ BOOL SGAutoMixDualDeckEnabled(void) {
 }
 
 NSInteger SGAutoMixBlendSeconds(void) {
-    SGTransitionSettings s;
-    if (SGTransitionSettingsRead(&s) && s.milliseconds > 0) {
-        return MAX(1, MIN(12, lround(s.milliseconds / 1000.0)));
-    }
     return MAX(1, MIN(12, SGInt(SGKeyAutoMixLength, 5)));
 }
 
@@ -62,19 +58,27 @@ BOOL SGAutoMixTrackAllowed(NSString *uri, NSString *provider) {
     return [uri isKindOfClass:NSString.class] && [uri hasPrefix:@"spotify:track:"];
 }
 
+static BOOL hasPositiveNumber(id value) {
+    double number = 0;
+    if ([value isKindOfClass:NSNumber.class]) number = [value doubleValue];
+    else if ([value isKindOfClass:NSString.class]) {
+        NSScanner *scanner = [NSScanner scannerWithString:value];
+        if (![scanner scanDouble:&number] || !scanner.isAtEnd) return NO;
+    } else return NO;
+    return isfinite(number) && number > 0;
+}
+
 BOOL SGAutoMixHasTransition(NSDictionary *metadata) {
     if (![metadata isKindOfClass:NSDictionary.class]) return NO;
     id uri = metadata[@"automix.transition_uri"];
     if ([uri isKindOfClass:NSString.class] && [uri length]) return YES;
     for (NSString *key in @[@"audio.fade_out_duration", @"audio.fade_overlap"]) {
-        id value = metadata[key];
-        double number = 0;
-        if ([value isKindOfClass:NSNumber.class]) number = [value doubleValue];
-        else if ([value isKindOfClass:NSString.class]) {
-            NSScanner *scanner = [NSScanner scannerWithString:value];
-            if (![scanner scanDouble:&number] || !scanner.isAtEnd) continue;
-        } else continue;
-        if (isfinite(number) && number > 0) return YES;
+        if (hasPositiveNumber(metadata[key])) return YES;
+    }
+    if ([metadata[@"automix.mode"] isEqual:@"default"]
+        && hasPositiveNumber(metadata[@"automix.fade_out_cuepoint.position"])
+        && hasPositiveNumber(metadata[@"automix.fade_out_cuepoint.tempo"])) {
+        return YES;
     }
     return NO;
 }

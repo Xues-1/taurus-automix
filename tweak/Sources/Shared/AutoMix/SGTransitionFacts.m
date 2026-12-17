@@ -188,9 +188,30 @@ void SGAutoMixRefreshTransition(void) {
     BOOL settingsKnown = SGTransitionSettingsRead(&settings);
     SGTransitionFacts *facts = nil;
 
+    BOOL playlistLocalEligible = settingsKnown && SGPlayerPlaybackIsLocal() && !state.options.repeatingTrack &&
+        (settings.automix || (settings.crossfade && settings.milliseconds > 0)) &&
+        fromURI.length && toURI.length && [SGURIString(state.contextURI) hasPrefix:@"spotify:playlist:"];
+    SGTransitionFacts *derivedNative = nil;
+    if (playlistLocalEligible && settings.automix) {
+        NSDictionary *from = metadata(track, sg_from), *to = metadata(next, sg_to);
+        BOOL samePair = same(sg_identity[0], fromURI) && same(sg_identity[1], fromUID) &&
+            same(sg_identity[2], toURI) && same(sg_identity[3], toUID);
+        if (!samePair || from != sg_from || to != sg_to || settings.automix != sg_settings.automix ||
+            settings.crossfade != sg_settings.crossfade || settings.milliseconds != sg_settings.milliseconds) {
+            if (!samePair) sg_identity = @[fromURI, fromUID, toURI, toUID];
+            sg_from = from; sg_to = to; sg_settings = settings;
+        }
+        SGTransitionFacts *candidate = derive(sg_identity, sg_from, sg_to, settings);
+        if (candidate && candidate.kind == SGTransitionKindSpotifyAutomix) {
+            derivedNative = candidate;
+        }
+    }
+
     NSString *ddFrom = nil, *ddTo = nil;
     double ddOutStart = 0, ddOutEnd = 0, ddInStart = 0, ddInEnd = 0;
-    if (fromURI.length && toURI.length &&
+    if (derivedNative) {
+        facts = derivedNative;
+    } else if (fromURI.length && toURI.length &&
         SGAutoMixDualDeckCurrentWindow(&ddFrom, &ddTo, &ddOutStart, &ddOutEnd, &ddInStart, &ddInEnd) &&
         [ddFrom isEqualToString:fromURI] && [ddTo isEqualToString:toURI]) {
         facts = [[SGTransitionFacts alloc] initWithIdentity:@[fromURI, fromUID, toURI, toUID]
@@ -204,9 +225,7 @@ void SGAutoMixRefreshTransition(void) {
                [sg_engineOverride.fromURI isEqualToString:fromURI] &&
                [sg_engineOverride.toURI isEqualToString:toURI]) {
         facts = sg_engineOverride;
-    } else if (settingsKnown && SGPlayerPlaybackIsLocal() && !state.options.repeatingTrack &&
-               (settings.automix || (settings.crossfade && settings.milliseconds > 0)) &&
-               fromURI.length && toURI.length && [SGURIString(state.contextURI) hasPrefix:@"spotify:playlist:"]) {
+    } else if (playlistLocalEligible) {
         NSDictionary *from = metadata(track, sg_from), *to = metadata(next, sg_to);
         BOOL samePair = same(sg_identity[0], fromURI) && same(sg_identity[1], fromUID) &&
             same(sg_identity[2], toURI) && same(sg_identity[3], toUID);
