@@ -1,0 +1,119 @@
+name: Update FlareStore repo.json
+
+on:
+  release:
+    types: [published, edited, released]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-repo-json:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: feat/retrine-base
+          fetch-depth: 1
+
+      - name: Regenerate repo.json from GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+
+          repo = os.environ["REPO"]
+          raw = subprocess.check_output(
+              ["gh", "api", f"repos/{repo}/releases?per_page=20"], text=True
+          )
+          releases = json.loads(raw)
+
+          entries = []
+          for rel in releases:
+              if rel.get("draft") or rel.get("prerelease"):
+                  continue
+              ipa = next(
+                  (a for a in rel.get("assets", []) if a.get("name", "").endswith(".ipa")),
+                  None,
+              )
+              if not ipa:
+                  continue
+              tag = rel.get("tag_name") or ""
+              title = rel.get("name") or tag
+              body = (rel.get("body") or "").strip()
+              desc = f"{title}\n\n{body}".strip() if body else title
+              m = re.search(r"spotify-(\d+\.\d+\.\d+)", ipa["name"], re.IGNORECASE)
+              version = m.group(1) if m else "9.2.0"
+              entries.append({
+                  "version": version,
+                  "buildVersion": "920002054",
+                  "date": rel.get("published_at") or rel.get("created_at") or "",
+                  "localizedDescription": desc[:2000],
+                  "downloadURL": ipa["browser_download_url"],
+                  "size": ipa["size"],
+                  "minOSVersion": "16.1",
+              })
+              if len(entries) >= 10:
+                  break
+
+          if not entries:
+              print("No releases with .ipa assets found; keeping existing repo.json")
+              sys.exit(0)
+
+          latest = entries[0]
+          icon_url = f"https://raw.githubusercontent.com/{repo}/feat/retrine-base/docs/icon.png"
+          source = {
+              "name": "Retrine",
+              "identifier": "app.retrine.source",
+              "subtitle": "Retrine for Spotify (AutoMix + Lossless)",
+              "description": f"Latest Retrine Spotify IPA releases from {repo}.",
+              "website": f"https://github.com/{repo}",
+              "iconURL": icon_url,
+              "tintColor": "#1DB954",
+              "apps": [
+                  {
+                      "name": "Spotify (Retrine)",
+                      "bundleIdentifier": "app.retrine.player",
+                      "developerName": repo.split("/")[0],
+                      "subtitle": f"Retrine + AutoMix + Lossless (Spotify {latest['version']})",
+                      "localizedDescription": (
+                          f"Retrine for Spotify {latest['version']} with Dual-Deck AutoMix, "
+                          "Soulseek lossless downloads, tracklist swipe fix, system liked-song "
+                          "star sync, and queue row swipe."
+                      ),
+                      "iconURL": icon_url,
+                      "tintColor": "#1DB954",
+                      "category": "entertainment",
+                      "version": latest["version"],
+                      "buildVersion": latest["buildVersion"],
+                      "versionDate": latest["date"],
+                      "versionDescription": latest["localizedDescription"],
+                      "downloadURL": latest["downloadURL"],
+                      "size": latest["size"],
+                      "minOSVersion": latest["minOSVersion"],
+                      "versions": entries,
+                  }
+              ],
+              "news": [],
+          }
+
+          with open("repo.json", "w", encoding="utf-8", newline="\n") as f:
+              json.dump(source, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+          print(f"Updated repo.json with {len(entries)} release(s); latest: {latest['downloadURL']}")
+          PY
+
+      - name: Commit and push repo.json if changed
+        run: |
+          if git diff --quiet repo.json; then
+            echo "repo.json unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add repo.json
+          git commit -m "chore(repo): update FlareStore repo.json for latest release"
+          git push origin feat/retrine-base
