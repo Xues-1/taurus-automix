@@ -13,6 +13,7 @@
     UIImageView *_swipeIcon;
     UIImpactFeedbackGenerator *_swipeHaptic;
     BOOL _swipeArmed;
+    CGFloat _swipeOffset;
     SGRPlayerQueueSwipeActionKind _swipeAction;
 }
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
@@ -38,24 +39,36 @@
     [_swipeBackdrop addSubview:_swipeIcon];
     [self insertSubview:_swipeBackdrop atIndex:0];
 }
-- (void)applySwipeOffset:(CGFloat)dx {
+- (void)applySwipeTransforms:(CGFloat)dx {
     CGAffineTransform shift = dx > 0.01 ? CGAffineTransformMakeTranslation(dx, 0) : CGAffineTransformIdentity;
     self.contentView.transform = shift;
     for (UIView *sub in self.subviews) {
         if (sub == self.contentView || sub == _swipeBackdrop || sub == self.backgroundView || sub == self.selectedBackgroundView) continue;
         sub.transform = shift;
     }
-    if (!_swipeBackdrop) return;
-    CGFloat h = self.bounds.size.height;
-    _swipeBackdrop.frame = CGRectMake(0, 0, MAX(0, dx), h);
-    CGFloat iconSide = 26;
-    CGFloat iconX = dx >= 56 ? 20 : MAX(8, (dx - iconSide) * 0.5);
-    _swipeIcon.frame = CGRectMake(iconX, (h - iconSide) * 0.5, iconSide, iconSide);
-    _swipeIcon.alpha = MIN(1, dx / 44.0);
 }
-- (UIColor *)swipeArmedColor {
-    if (_swipeAction == SGRPlayerQueueSwipeActionRemove) return UIColor.systemRedColor;
-    return SGRAccent() ?: UIColor.systemGreenColor;
+- (void)layoutSwipeBackdrop:(CGFloat)dx {
+    if (!_swipeBackdrop) return;
+    if (self.subviews.firstObject != _swipeBackdrop) [self sendSubviewToBack:_swipeBackdrop];
+    CGFloat h = self.bounds.size.height;
+    CGFloat w = MAX(0, dx);
+    _swipeBackdrop.frame = CGRectMake(0, 0, w, h);
+    CGFloat iconSide = 26;
+    CGFloat iconX = w >= 64 ? (MIN(w, 88) - iconSide) * 0.5 : MAX(6, (w - iconSide) * 0.5);
+    _swipeIcon.frame = CGRectMake(iconX, (h - iconSide) * 0.5, iconSide, iconSide);
+    _swipeIcon.alpha = MIN(1, w / 36.0);
+}
+- (void)applySwipeOffset:(CGFloat)dx {
+    _swipeOffset = MAX(0, dx);
+    self.clipsToBounds = _swipeOffset > 0.01;
+    [self applySwipeTransforms:_swipeOffset];
+    [self layoutSwipeBackdrop:_swipeOffset];
+}
+- (UIColor *)swipeActionColor {
+    if (_swipeAction == SGRPlayerQueueSwipeActionRemove) {
+        return [UIColor colorWithRed:1.0 green:59.0 / 255.0 blue:48.0 / 255.0 alpha:1.0];
+    }
+    return [UIColor colorWithRed:29.0 / 255.0 green:185.0 / 255.0 blue:84.0 / 255.0 alpha:1.0];
 }
 - (void)resetSwipeAnimated:(BOOL)animated {
     _swipeArmed = NO;
@@ -68,7 +81,10 @@
                         options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
                      animations:^{ [self applySwipeOffset:0]; }
                      completion:^(BOOL finished) {
-        if (CGAffineTransformIsIdentity(self.contentView.transform)) self->_swipeBackdrop.hidden = YES;
+        if (self->_swipeOffset <= 0.01) {
+            self->_swipeBackdrop.hidden = YES;
+            self.clipsToBounds = NO;
+        }
     }];
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture {
@@ -96,8 +112,9 @@
             UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightSemibold];
             NSString *symbol = _swipeAction == SGRPlayerQueueSwipeActionRemove ? @"trash.fill" : @"text.badge.plus";
             _swipeIcon.image = [UIImage systemImageNamed:symbol withConfiguration:cfg];
-            _swipeBackdrop.backgroundColor = [UIColor colorWithWhite:1 alpha:0.14];
+            _swipeBackdrop.backgroundColor = [self swipeActionColor];
             _swipeBackdrop.hidden = NO;
+            [self layoutSwipeBackdrop:0];
             _swipeHaptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
             [_swipeHaptic prepare];
             break;
@@ -113,10 +130,8 @@
                     [_swipeHaptic impactOccurred];
                     [_swipeHaptic prepare];
                 }
-                UIColor *target = armed ? [self swipeArmedColor] : [UIColor colorWithWhite:1 alpha:0.14];
                 [UIView animateWithDuration:0.16 delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
-                    self->_swipeBackdrop.backgroundColor = target;
-                    self->_swipeIcon.transform = armed ? CGAffineTransformMakeScale(1.15, 1.15) : CGAffineTransformIdentity;
+                    self->_swipeIcon.transform = armed ? CGAffineTransformMakeScale(1.18, 1.18) : CGAffineTransformIdentity;
                 } completion:^(BOOL finished) {
                     if (armed) {
                         [UIView animateWithDuration:0.14 animations:^{
@@ -142,7 +157,7 @@
             void (^handler)(SGRQueueTrackCell *, SGRPlayerQueueSwipeActionKind) = self.onSwipeAction;
             if (action == SGRPlayerQueueSwipeActionRemove) {
                 [UIView animateWithDuration:0.20 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
-                    self->_swipeBackdrop.backgroundColor = UIColor.systemRedColor;
+                    self->_swipeBackdrop.backgroundColor = [self swipeActionColor];
                     [self applySwipeOffset:width];
                 } completion:^(BOOL finished) {
                     if (handler) handler(self, action);
@@ -184,7 +199,13 @@
                  SGRRadiusThumb, kCACornerCurveContinuous, NO, nil, nil);
 }
 - (void)layoutSubviews {
+    BOOL swiping = _swipeOffset > 0.01;
+    if (swiping) [self applySwipeTransforms:0];
     [super layoutSubviews];
+    if (swiping) {
+        [self applySwipeTransforms:_swipeOffset];
+        [self layoutSwipeBackdrop:_swipeOffset];
+    }
     [self updateBars];
     if (self.motionSheet && [SGRExtraCovers() watch:self]) [self.motionSheet bindMotionCell:self];
 }

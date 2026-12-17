@@ -176,6 +176,7 @@ void SGRClearCellPaint(UIView *cell);
 // while dragging and collapses smoothly on release, instead of showing as a full-width gray block
 // through the transparent row. Skipped by SGRClearCellPaint and SGRRepaint.
 void SGRApplyRowBackdrop(UIView *cell, UIView *row, UIColor *color);
+void SGRApplyRowBackdropInRect(UIView *cell, UIView *host, UIView *belowView, CGRect frame, UIColor *color);
 void SGRRemoveRowBackdrop(UIView *cell);
 UIView *SGRRowBackdropOf(UIView *cell);
 

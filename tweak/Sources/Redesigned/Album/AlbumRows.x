@@ -77,7 +77,7 @@ static const CGFloat kBadgeGap = 4;
 static const CGFloat kCountGap = 2, kCountTextGap = 8;
 
 static char kRowKey, kSubtitleKey, kLineKey, kTitleKey, kBadgeKey, kAgeBadgeKey, kArtistKey, kChangeKey, kRowSizeKey;
-static char kAlbumKey, kMenuKey, kCountKey, kCountChangeKey;
+static char kAlbumKey, kMenuKey, kCountKey, kCountChangeKey, kRestTitleXKey;
 static NSMutableSet<NSString *> *sg_loggedMenus;
 
 static void clearSurface(UIView *view) {
@@ -1343,23 +1343,50 @@ static void centreSignal(SGROrdinal *number, UIView *row, UIView *indicator) {
     indicator.transform = number.signalShift;
 }
 
+// Lowest direct child of `row` that holds both `title` and `menu` (the sliding foreground container when
+// Spotify wraps a swipe action shelf beside the row's content inside `RetrievalRow*`). Returns `row`
+// when `title` and `menu` are direct children of `row` with no common wrapper.
+static UIView *swipeForegroundOf(UIView *row, UIView *title, UIView *menu) {
+    if (!row || !title || !menu) return row;
+    NSMutableArray<UIView *> *chain = [NSMutableArray array];
+    for (UIView *v = title; v; v = v.superview) {
+        [chain addObject:v];
+        if (v == row) break;
+    }
+    if (chain.lastObject != row) return row;
+    UIView *lca = nil;
+    for (UIView *v = menu; v; v = v.superview) {
+        if ([chain indexOfObjectIdenticalTo:v] != NSNotFound) {
+            lca = v;
+            break;
+        }
+        if (v == row) break;
+    }
+    if (!lca || lca == row) return row;
+    UIView *fg = lca;
+    while (fg.superview && fg.superview != row) fg = fg.superview;
+    return fg.superview == row ? fg : row;
+}
+
+static UIView *directChildContaining(UIView *parent, UIView *descendant) {
+    if (!parent || !descendant || descendant == parent) return nil;
+    UIView *v = descendant;
+    while (v.superview && v.superview != parent) v = v.superview;
+    return v.superview == parent ? v : nil;
+}
+
 static void applyRow(UIView *cell, UIView *page) {
     clearSurface(cell);
     UIView *row = SGRFindByIdentifier(cell, @"Components.UI.RetrievalRow*", &kRowKey);
     if (!row) {
         SGRRemoveRowBackdrop(cell);
+        objc_setAssociatedObject(cell, &kRestTitleXKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         forgetOrdinalCell(cell);
         SGRForgetBarsRow(cell, SGRBarsAlbum);
         SGRFieldForgetTrack(cell);
         restoreMore(cell);
         return;
     }
-    // The row, and every box the element framework wraps it in on the way back up to the cell.
-    for (UIView *v = row; v; v = v.superview) {
-        clearSurface(v);
-        if (v == cell) break;
-    }
-    SGRApplyRowBackdrop(cell, row, SGRAlbumFieldColor(page));
 
     offerMotionRow((UICollectionViewCell *)cell, row, page);
     // Child layouts during this solve see restored badges, not a change to a settled row.
@@ -1367,6 +1394,37 @@ static void applyRow(UIView *cell, UIView *page) {
     SGRWatchBarsRow(cell, SGRBarsAlbum);
     BOOL bars = SGRPlayingBarsEnabled() && cell.window && [row.accessibilityIdentifier isEqual:@"Components.UI.RetrievalRowElementUI_Loaded"];
     [((UICollectionViewCell *)cell).contentView layoutIfNeeded];
+    UILabel *title = titleOf(row);
+    UIView *menu = SGRFindByIdentifier(row, @"Components.UI.ContextMenuButton*", &kMenuKey);
+    UIView *surface = swipeForegroundOf(row, title, menu);
+    // The foreground surface, and every box the element framework wraps it in on the way back up to the cell.
+    for (UIView *v = surface; v; v = v.superview) {
+        clearSurface(v);
+        if (v == cell) break;
+    }
+    BOOL rtl = surface.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat swipeX = 0;
+    if (surface == row && title && menu && !rtl) {
+        CGRect titleInRow = [title.superview convertRect:title.frame toView:row];
+        CGRect menuInRow = [menu.superview convertRect:menu.frame toView:row];
+        CGFloat leadX = CGRectGetMinX(titleInRow) - titleIndent(title);
+        NSNumber *restNum = objc_getAssociatedObject(cell, &kRestTitleXKey);
+        BOOL atRest = CGRectGetMaxX(menuInRow) <= CGRectGetWidth(row.bounds) + 2 && leadX < 64;
+        if (atRest || !restNum) {
+            objc_setAssociatedObject(cell, &kRestTitleXKey, @(leadX), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        } else if (leadX > restNum.doubleValue + 1.5) {
+            swipeX = leadX - restNum.doubleValue;
+        }
+    }
+    UIColor *fieldColor = SGRAlbumFieldColor(page);
+    if (surface != row) {
+        SGRApplyRowBackdrop(cell, surface, fieldColor);
+    } else {
+        UIView *anchor = swipeX > 0.5 ? directChildContaining(row, title) : nil;
+        CGRect backdropFrame = CGRectMake(swipeX, 0, CGRectGetWidth(row.bounds), CGRectGetHeight(row.bounds));
+        SGRApplyRowBackdropInRect(cell, row, anchor, backdropFrame, fieldColor);
+    }
+
     UIView *container = subtitleOf(row);
     UIView *subtitle = [container.accessibilityIdentifier isEqual:@"EncoreConsumerMobile.View.Granular.Subtitle"] ? container
         : SGRFindByIdentifier(container ?: row, @"RetrievalRowElementUI.Subtitle.Label", &kSubtitleLabelKey);
@@ -1375,11 +1433,10 @@ static void applyRow(UIView *cell, UIView *page) {
         UILabel *label = (UILabel *)v;
         if (![label.textColor isEqual:SGRSecondary()]) label.textColor = SGRSecondary();
     });
-    UILabel *title = titleOf(row);
-    BOOL rtl = row.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
-    NSArray<UIView *> *line = sg_trackNumbers ? lineOf(row, container ?: subtitle) : nil;
-    SGRGutter gutter = gutterOf(page, row, title, rtl);
-    if (countsPlace() == SGRAlbumPlayCountsInRow) applyCount(cell, row, page, container, title);
+    NSArray<UIView *> *line = sg_trackNumbers ? lineOf(surface, container ?: subtitle) : nil;
+    SGRGutter gutter = gutterOf(page, surface, title, rtl);
+    if (swipeX > 0.5 && !rtl) gutter.start += swipeX;
+    if (countsPlace() == SGRAlbumPlayCountsInRow) applyCount(cell, surface, page, container, title);
     else if (countsPlace() == SGRAlbumPlayCountsInMenu) watchMenu(cell, row);
     BOOL mark = NO;
     UIView *wrapper = SGRFindByIdentifier(row, @"Components.UI.PlayIndicator", NULL);
@@ -1388,25 +1445,25 @@ static void applyRow(UIView *cell, UIView *page) {
         observeOrdinalSignal(cell, SGRPlayingBarsEnabled() ? nil : wrapper);
     }
     SGRObserveIndicator(cell, wrapper, row, nil, nil, nil);
-    UIView *indicator = SGRVisibleThroughRow(wrapper, row) ? wrapper : nil;
-    SGROrdinal *number = sg_trackNumbers || bars ? applyOrdinal(cell, row, page, bars, indicator, gutter, line, &mark) : nil;
-    [UIView performWithoutAnimation:^{ applyCredit(cell, row, page, container, subtitle, title, wrapper); }];
+    UIView *indicator = SGRVisibleThroughRow(wrapper, surface) ? wrapper : nil;
+    SGROrdinal *number = sg_trackNumbers || bars ? applyOrdinal(cell, surface, page, bars, indicator, gutter, line, &mark) : nil;
+    [UIView performWithoutAnimation:^{ applyCredit(cell, surface, page, container, subtitle, title, wrapper); }];
     objc_setAssociatedObject(row, &kRowSizeKey, [NSValue valueWithCGSize:row.bounds.size], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     // Under the text where it is drawn: after the numbers' column where the text was moved past it, else at the margin.
     CGFloat column = columnOf(gutter, rtl);
-    applyHairline(row, !number.inGutter ? SGRSideMargin : rtl ? CGRectGetWidth(row.bounds) - column : column, rtl);
+    applyHairline(surface, !number.inGutter ? (SGRSideMargin + (rtl ? 0 : swipeX)) : rtl ? CGRectGetWidth(surface.bounds) - column : column, rtl);
     if (number) {
         UILabel *title = number.titleLabel;
         if (number.inGutter) {
-            placeOrdinal(number, row);
-            if (indicator && !mark) centreSignal(number, row, indicator);
-        } else number.center = CGPointMake(number.center.x, CGRectGetMidY([title convertRect:title.bounds toView:row]));
+            placeOrdinal(number, surface);
+            if (indicator && !mark) centreSignal(number, surface, indicator);
+        } else number.center = CGPointMake(number.center.x, CGRectGetMidY([title convertRect:title.bounds toView:surface]));
     }
     SGRCreditChange *credit = objc_getAssociatedObject(cell, &kChangeKey);
     if (number || credit.drawnBadge) keepTitleLayout(cell, title);
-    if (mark) SGRMountBars(cell, row, number.frame, 0, kCACornerCurveContinuous, YES, indicator, number.text.length ? number : nil);
+    if (mark) SGRMountBars(cell, surface, number.frame, 0, kCACornerCurveContinuous, YES, indicator, number.text.length ? number : nil);
     else SGRWithdrawBars(cell);
-    SGRFieldStyleTrack(cell, title, wrapper, mark ? row.subviews.lastObject : nil, row, SGRAlbumResolvedColor(cell));
+    SGRFieldStyleTrack(cell, title, wrapper, mark ? surface.subviews.lastObject : nil, surface, SGRAlbumResolvedColor(cell));
     applyMore(cell, row, page);
 }
 
@@ -1517,6 +1574,7 @@ static void motionBatch(UICollectionView *list, NSInteger delta) {
     if (page && ![SGRCreativeWorkURI(page) hasPrefix:@"spotify:show:"]) applyRow(cell, page);
     else {
         SGRRemoveRowBackdrop(cell);
+        objc_setAssociatedObject(cell, &kRestTitleXKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         forgetOrdinalCell(cell);
         SGRFieldForgetTrack(cell);
         SGRForgetBarsRow(cell, SGRBarsAlbum);
@@ -1533,6 +1591,7 @@ static void motionBatch(UICollectionView *list, NSInteger delta) {
 - (void)prepareForReuse {
     UICollectionViewCell *cell = (UICollectionViewCell *)self;
     SGRRemoveRowBackdrop(cell);
+    objc_setAssociatedObject(cell, &kRestTitleXKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     forgetOrdinalCell(cell);
     SGRFieldForgetTrack(cell);
     BOOL barsSlot = ((SGROrdinal *)objc_getAssociatedObject(cell, &kOrdinal)).superview && (!sg_trackNumbers || SGRHasMountedBars(cell));

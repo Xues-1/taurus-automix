@@ -768,27 +768,42 @@ void SGRRemoveRowBackdrop(UIView *cell) {
     }
 }
 
-void SGRApplyRowBackdrop(UIView *cell, UIView *row, UIColor *color) {
-    if (!cell || !row || !color) {
+void SGRApplyRowBackdropInRect(UIView *cell, UIView *host, UIView *belowView, CGRect frame, UIColor *color) {
+    if (!cell || !host || !color) {
         SGRRemoveRowBackdrop(cell);
         return;
     }
     SGRRowSwipeBackdrop *backdrop = objc_getAssociatedObject(cell, &kRowBackdropKey);
     if (!backdrop) {
-        backdrop = [[SGRRowSwipeBackdrop alloc] initWithFrame:row.bounds];
+        backdrop = [[SGRRowSwipeBackdrop alloc] initWithFrame:frame];
         backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         backdrop.userInteractionEnabled = NO;
         backdrop.isAccessibilityElement = NO;
         objc_setAssociatedObject(cell, &kRowBackdropKey, backdrop, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    if (backdrop.superview != row) {
-        backdrop.frame = row.bounds;
-        [row insertSubview:backdrop atIndex:0];
-    } else if (row.subviews.firstObject != backdrop) {
-        [row sendSubviewToBack:backdrop];
+    if (belowView && belowView.superview == host && belowView != backdrop) {
+        if (backdrop.superview != host) {
+            backdrop.frame = frame;
+            [host insertSubview:backdrop belowSubview:belowView];
+        } else {
+            NSUInteger bIdx = [host.subviews indexOfObjectIdenticalTo:backdrop];
+            NSUInteger aIdx = [host.subviews indexOfObjectIdenticalTo:belowView];
+            if (bIdx == NSNotFound || aIdx == NSNotFound || bIdx + 1 != aIdx) {
+                [host insertSubview:backdrop belowSubview:belowView];
+            }
+        }
+    } else if (backdrop.superview != host) {
+        backdrop.frame = frame;
+        [host insertSubview:backdrop atIndex:0];
+    } else if (host.subviews.firstObject != backdrop) {
+        [host sendSubviewToBack:backdrop];
     }
-    if (!CGRectEqualToRect(backdrop.frame, row.bounds)) backdrop.frame = row.bounds;
+    if (!CGRectEqualToRect(backdrop.frame, frame)) backdrop.frame = frame;
     if (![backdrop.backgroundColor isEqual:color]) backdrop.backgroundColor = color;
+}
+
+void SGRApplyRowBackdrop(UIView *cell, UIView *row, UIColor *color) {
+    SGRApplyRowBackdropInRect(cell, row, nil, row ? row.bounds : CGRectZero, color);
 }
 
 static void clearPaint(UIView *view, UIView *cell, CGFloat wide) {

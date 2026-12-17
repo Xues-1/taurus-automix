@@ -27,6 +27,9 @@ static atomic_bool sg_hideExplicit;
 static __weak UIButton *sg_playerAddButton;
 static BOOL sg_likedKnown, sg_likedState;
 static NSString *sg_likedTrackURI;
+static _Thread_local BOOL sg_applyingSystemLike;
+
+static void ensureInit(void);
 
 static BOOL lockScreenLyricsStarOwnsLikeCommand(void) {
     if (@available(iOS 26.0, *)) {
@@ -46,46 +49,77 @@ static BOOL isPlayerAddButton(UIView *button) {
     return NO;
 }
 
-static void syncSystemLikeStar(void) {
-    if (lockScreenLyricsStarOwnsLikeCommand()) return;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (lockScreenLyricsStarOwnsLikeCommand()) return;
+static BOOL resolveCurrentTrackLiked(BOOL *outLiked) {
+    ensureInit();
+    SPTPlayerState *state = SGPlayerState();
+    NSString *uri = SGURIString(state.track.URI);
+    if (NSThread.isMainThread) {
         UIButton *button = sg_playerAddButton;
-        SPTPlayerState *state = SGPlayerState();
-        NSString *uri = SGURIString(state.track.URI);
-        BOOL hasLiked = NO;
-        BOOL isLiked = NO;
         if (button) {
-            hasLiked = YES;
-            isLiked = button.isSelected;
-            sg_likedKnown = YES;
-            sg_likedState = isLiked;
-            sg_likedTrackURI = uri;
-        } else if (uri.length && [uri isEqualToString:sg_likedTrackURI] && sg_likedKnown) {
-            hasLiked = YES;
-            isLiked = sg_likedState;
-        } else if ([state.track.metadata isKindOfClass:NSDictionary.class]) {
-            id val = state.track.metadata[@"collection.in_collection"] ?: state.track.metadata[@"is_in_collection"];
-            if (val) {
-                hasLiked = YES;
-                isLiked = [val isKindOfClass:NSString.class] ? [val isEqualToString:@"true"] : [val boolValue];
+            BOOL selected = button.isSelected;
+            @synchronized (sg_lock) {
+                sg_likedKnown = YES;
+                sg_likedState = selected;
+                if (uri.length) sg_likedTrackURI = uri;
             }
+            if (outLiked) *outLiked = selected;
+            return YES;
         }
-        if (!hasLiked) return;
-        MPFeedbackCommand *like = MPRemoteCommandCenter.sharedCommandCenter.likeCommand;
-        if (!like) return;
+    }
+    @synchronized (sg_lock) {
+        if (sg_likedKnown && (!uri.length || !sg_likedTrackURI.length || [uri isEqualToString:sg_likedTrackURI])) {
+            if (outLiked) *outLiked = sg_likedState;
+            return YES;
+        }
+    }
+    if ([state.track.metadata isKindOfClass:NSDictionary.class]) {
+        id val = state.track.metadata[@"collection.in_collection"] ?: state.track.metadata[@"is_in_collection"];
+        if (val) {
+            if (outLiked) *outLiked = [val isKindOfClass:NSString.class] ? [val isEqualToString:@"true"] : [val boolValue];
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static void applySystemLikeStarNow(void) {
+    if (lockScreenLyricsStarOwnsLikeCommand()) return;
+    BOOL isLiked = NO;
+    if (!resolveCurrentTrackLiked(&isLiked)) return;
+    MPFeedbackCommand *like = MPRemoteCommandCenter.sharedCommandCenter.likeCommand;
+    if (!like) return;
+    sg_applyingSystemLike = YES;
+    @try {
         if (!like.enabled) like.enabled = YES;
         if (like.active != isLiked) [like setActive:isLiked];
-    });
+    } @finally {
+        sg_applyingSystemLike = NO;
+    }
+}
+
+static void syncSystemLikeStar(void) {
+    if (lockScreenLyricsStarOwnsLikeCommand()) return;
+    if (NSThread.isMainThread) {
+        applySystemLikeStarNow();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            applySystemLikeStarNow();
+        });
+    }
 }
 
 static void notePlayerAddButton(UIButton *button) {
     if (!isPlayerAddButton(button)) return;
+    ensureInit();
     sg_playerAddButton = button;
-    sg_likedKnown = YES;
-    sg_likedState = button.isSelected;
-    sg_likedTrackURI = SGURIString(SGPlayerState().track.URI);
-    syncSystemLikeStar();
+    BOOL selected = button.isSelected;
+    NSString *uri = SGURIString(SGPlayerState().track.URI);
+    @synchronized (sg_lock) {
+        sg_likedKnown = YES;
+        sg_likedState = selected;
+        if (uri.length) sg_likedTrackURI = uri;
+    }
+    applySystemLikeStarNow();
 }
 
 static void ensureInit(void) {
@@ -339,6 +373,7 @@ void SGNowPlayingSetHideExplicit(BOOL hide) {
         %orig;
         for (void (^cb)(void) in retired) cb();
         infoChanged();
+        if (!sg_resendingExtras && !sg_suppressInfoChange) syncSystemLikeStar();
         return;
     }
     NSMutableDictionary *withExtras = [info mutableCopy];
@@ -347,21 +382,40 @@ void SGNowPlayingSetHideExplicit(BOOL hide) {
     %orig(withExtras);
     for (void (^cb)(void) in retired) cb();
     infoChanged();
+    if (!sg_resendingExtras && !sg_suppressInfoChange) syncSystemLikeStar();
+}
+%end
+
+%hook MPFeedbackCommand
+- (void)setActive:(BOOL)active {
+    ensureInit();
+    if (!sg_applyingSystemLike && !lockScreenLyricsStarOwnsLikeCommand() &&
+        self == MPRemoteCommandCenter.sharedCommandCenter.likeCommand) {
+        BOOL liked = NO;
+        if (resolveCurrentTrackLiked(&liked)) {
+            active = liked;
+        }
+    }
+    %orig(active);
 }
 %end
 
 %hook UIButton
+- (void)layoutSubviews {
+    %orig;
+    if ([self.accessibilityIdentifier isEqualToString:@"Components.UI.AddToButton"]) notePlayerAddButton(self);
+}
 - (void)setSelected:(BOOL)selected {
     %orig;
-    notePlayerAddButton(self);
+    if ([self.accessibilityIdentifier isEqualToString:@"Components.UI.AddToButton"]) notePlayerAddButton(self);
 }
 - (void)setEnabled:(BOOL)enabled {
     %orig;
-    notePlayerAddButton(self);
+    if ([self.accessibilityIdentifier isEqualToString:@"Components.UI.AddToButton"]) notePlayerAddButton(self);
 }
 - (void)didMoveToWindow {
     %orig;
-    if (self.window) notePlayerAddButton(self);
+    if (self.window && [self.accessibilityIdentifier isEqualToString:@"Components.UI.AddToButton"]) notePlayerAddButton(self);
 }
 %end
 
