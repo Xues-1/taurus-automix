@@ -36,15 +36,6 @@
         {
           "version": "9.2.0",
           "buildVersion": "920002054",
-          "date": "2026-12-16T00:52:11Z",
-          "localizedDescription": "Taurus v2.4.0\n\n﻿### Additions\n- **Stage 5B On-Device Dual-Deck AutoMix Engine (Tier 2)**:\n  - Added SGAutoMixLocalAnalyzer for windowed ExtAudioFile MIR analysis (beatgrid, vocal activity, BS.1770-4 gated LUFS, and beat-aligned cue recommendations) with Caches/spoti.pw/AutoMix/mir-cache.json caching.\n  - Vendored MIT **Signalsmith Stretch** (signalsmith-stretch + signalsmith-linear) and implemented SGAutoMixDualDeck with Topology A 140 Hz -> 3.5 kHz LR4 + AP2 isolator, 35-50 ms raised-cosine bass swap (-1.5 dB midpoint dip), and zero-latency cubic soft-clipper (-1.5 dBFS threshold, -0.3 dBFS ceiling).\n  - Added additive SGAudioPipelineSetPrePullProcessor / SGAudioPipelinePullUnderlying hook, QOS_CLASS_USER_INTERACTIVE producer with dynamic bus sampleRate matching, Local Track A pre-warm / Streamed Track A ^@-latency tail-capture, pre-whitened \u000bDSP_conv handover alignment (NCC >= 0.72 -> 10 ms micro-fade, 120 ms fallback), and atomic epoch 15 ms abort fade-back.\n  - Wired SGTransitionKindDualDeck, SGAutoMixPlayerBridgeSkipAndSeek, telemetry, and settings toggle (On-device dual-deck mix), preserving strict Tier 1 bypass and Sing coexistence.\n\n### Fixes\n- Fixed SGAutoMixTimeStretcher::prime() STFT lookahead alignment so primed frames align to sample ^@ without inputLatency() drift, and chunked \renderBlock() / processBlock() for zero render-thread allocations.\n- Added extern \"C\" linkage guards to shared C audio/AutoMix/Sing headers for Objective-C++ (.mm) linking.\n\n### Removed\n- None.",
-          "downloadURL": "https://github.com/Xues-1/taurus-automix/releases/download/v2.4.0/Taurus-2.4.0.ipa",
-          "size": 147574256,
-          "minOSVersion": "16.1"
-        },
-        {
-          "version": "9.2.0",
-          "buildVersion": "920002054",
           "date": "2026-12-16T23:53:59Z",
           "localizedDescription": "Retrine Polish v1 (Spotify 9.2.0 + FLEX)\n\nBuilt from commit `70d091a8` (`feat/retrine-base`, Spotify 9.2.0 + FLEX, CI run `49933753364`).\n\n### Highlights\n- **Album / Playlist Tracklist Swipe UI Fix:** Added opaque field-matched row backdrop behind sliding tracklist rows so Spotify 9.2.0's native swipe action styling and collapse animation render cleanly without the flat light-gray rectangular block.\n- **System Liked-Song Star Sync:** Synced in-app liked-song star state to Control Center, Notification Center, and Lock Screen Now Playing (MPRemoteCommandCenter.likeCommand) on track change, metadata update, and star toggle.\n- **Queue Row Left-to-Right Swipe & Settings:** Added smooth left-to-right swipe with haptic feedback on queued rows in Retrine's Queue, plus **Queue swipe** (default On) and **Queue swipe action** (**Remove from Queue** [default] | **Add to Queue**) settings localized across all 6 languages.",
           "downloadURL": "https://github.com/Xues-1/taurus-automix/releases/download/retrine-polish-v1/retrine-1.0.2-beta.5-pixie-spotify-9.2.0.ipa",
@@ -54,64 +45,10 @@
         {
           "version": "9.2.0",
           "buildVersion": "920002054",
-          "date": "2026-12-16T12:28:40Z",
-          "localizedDescription": "Retrine + AutoMix + Lossless (Spotify 9.2.0)\n\n﻿- **Commit:** `14875d2191ff59b49b9135a6beb9be91642672d2` (`feat/retrine-base`)\n- **Spotify 9.2.0 Fixes:** Removed redundant `EeveeSpotify.dylib` injection (fixes `\"custom lyrics view\"` overlap on the bottom device button and resolves `Pixie` / `NativeDownloads` hook conflict on Spotify `9.2.0`)\n- **Lossless (Soulseek):** Ported Soulseek lossless downloader, `Lossless downloads` page, download toast, and `Soulseek account` settings under **Playback → Local audio & lossless**\n- **Included:** Checkpoint 2 Tier-1 & Tier-2 Dual-Deck AutoMix + native Retrine UI + FLEX (`include_flex=true`)\n- **CI Verification:**\n  - `compile-check.yml`: [49795669129](https://github.com/Xues-1/taurus-automix/actions/runs/49795669129)\n  - `build-ipa.yml`: [49792974141](https://github.com/Xues-1/taurus-automix/actions/runs/49792974141)\n- **Asset:** `retrine-1.0.2-beta.5-pixie-spotify-9.2.0.ipa`\n  - Size: `162992582` bytes\n  - SHA-256: `e62a0043fcb4d6fe25707f6bba5cd16872b763a4755963ec0cf35e6277045694`",
-          "downloadURL": "https://github.com/Xues-1/taurus-automix/releases/download/retrine-lossless-v1/retrine-1.0.2-beta.5-pixie-spotify-9.2.0.ipa",
-          "size": 162992582,
-          "minOSVersion": "16.1"
-        },
-        {
-          "version": "9.2.0",
-          "buildVersion": "920002054",
-          "date": "2026-12-16T05:03:32Z",
-          "localizedDescription": "Retrine Base v1 (Spotify 9.2.0 + EeveeSpotifyReincarnated 7.5.1 + FLEX)\n\nCheckpoint 1 clean `oneulddu/Retrine` base (`19f2d79a`) built on Spotify 9.2.0 (`base-ipa-9.2.0`) with `SideloadLabs/EeveeSpotifyReincarnated` `7.5.1` (`com.eevee.spotify_7.5.1_iphoneos-arm64.deb`), Pixie, WireGuard, and FLEX (`include_flex=true`). Built in CI run 49721583354.",
-          "downloadURL": "https://github.com/Xues-1/taurus-automix/releases/download/retrine-base-v1/retrine-1.0.2-beta.5-pixie-spotify-9.2.0.ipa",
-          "size": 169420884,
-          "minOSVersion": "16.1"
-        },
-        {
-          "version": "9.2.0",
-          "buildVersion": "920002054",
-          "date": "2026-12-16T11:48:01Z",
-          "localizedDescription": "Retrine AutoMix v1 (Checkpoint 2)\n\nCheckpoint 2 build on `feat/retrine-base` (clean build without external EeveeSpotify or FLEX).\n\n- **Base:** `oneulddu/Retrine` (`19f2d79a`) on `feat/retrine-base` (`10fcb82c3841fb55e05f4a364d46f368e7f98e6e`)\n- **Spotify Base IPA:** `9.2.0` (`base-ipa-9.2.0`)\n- **Injected Tweaks:**\n  - Retrine only (built-in spoof + Checkpoint 2 `Shared/Audio/` bridge + Tier-1 & Tier-2 Dual-Deck AutoMix engine wired into Retrine's native AutoMix settings and visuals; no external EeveeSpotify `.deb`, no FLEX)\n- **CI Run:**\n  - `build-ipa.yml`: `49787003262`\n- **Asset SHA-256:** `395a0954d90bf1d4eea2b38f15fae7a97bd5e6a62af45fef29a7e6e1b0fea36a`",
-          "downloadURL": "https://github.com/Xues-1/taurus-automix/releases/download/retrine-automix-v1/retrine-1.0.2-beta.5-pixie-spotify-9.2.0.ipa",
-          "size": 162181569,
-          "minOSVersion": "16.1"
-        },
-        {
-          "version": "9.2.0",
-          "buildVersion": "920002054",
-          "date": "2026-12-15T22:49:12Z",
-          "localizedDescription": "v2.3.1\n\n### Additions\n- **33 Extra Alternate App Icons**: Bundled the 33 EeveeSpotify Reincarnated PNG app icons alongside the existing 15 variants (48 PNGs total in App Icon settings).\n\n### Fixes\n- **ContextMenu & Sheet Stability** (#205, #210): Prevented native Spotify sheets from re-appearing after a Redesigned `⋯` menu action runs, ensured deferred menu elements complete cleanly, and throttled sheet relayout loops.\n- **Album Track Rows & Badges** (#201, #210): Fixed explicit badge overlap/spacing/swapped positioning, fixed download badge overlapping artist names, and scoped album badge layout so Now Playing bar spacing does not regress.\n- **Animated Album Cover Transitions** (#187): Eliminated black frames and sizing/reveal race jumps when opening albums with animated covers (AlbumHeader.x, SGRHeaderClip, SGRStretchHero, PageZoom, SGMotionCatalog, SGMotionStore).\n- **TabBar & PlayerState**: Fixed TabBar search circle press-scale overlap when expanded, and included playbackSpeed in PlayerState change keys while preserving 816e7d9 and 260b905.\n\n### Removed\n- Excluded Clover WGSL Rust shaders (\u000bendor/clover-wgsl, ShaderPort) and extra non-EN/KO localizations from this release.",
-          "downloadURL": "https://github.com/Xues-1/taurus-automix/releases/download/v2.3.1/Taurus-2.3.1.ipa",
-          "size": 147532654,
-          "minOSVersion": "16.1"
-        },
-        {
-          "version": "9.2.0",
-          "buildVersion": "920002054",
-          "date": "2026-12-15T22:30:38Z",
-          "localizedDescription": "v2.3.0\n\n### Additions\n- **Spotify 9.2.0 Base IPA**: Built against `base-ipa-9.2.0` (with Flex included).\n- **Apple Music–Style Inline Library Search Results**: Instant on-device indexed **Songs** section in Your Library matching track title, artist, or album (SGRLibrarySongIndex, SGRLibrarySongResultsView, LibrarySongSearch.x, and SGRKeyLibrarySongSearch toggle).\n- **Lyrics Suite**: Ported LyricsBackground, LyricsPiP (Picture-in-Picture), BulkTranslation, Alsong lyrics provider + manual LRCLIB/ALSong search, LyricsTools (per-track sync offset, line-by-line editing & JSON persistence, Keep screen on, Full-rate lyrics), and **Simplify Sing titles** (SGKeyLyricsSimplifyTitles).\n- **ContextMenu & Library/Player Utilities**: Ported ContextMenu hide/reorder, show album beside artist (SGKeySongMenuAlbum), AlbumQueue, AppIcon (+ 15 alternate PNG icon variants), PlanLabel, SponsorBlock, Keyboard, SpotifyPrefs, SGRKeyPlayerQueueHistory toggle, and deferred Create menu hooks in LibraryHeader.x.\n\n### Fixes\n- Preserved all Phase 1–3 fixes (816e7d9 Play/Pause sync, Shuffle state, mini-bar morph; 260b905 Queue stability & Sing/AirPlay footer) and protected Taurus Core (AutoMix, Audio, Sing, Lossless, Downloads, ConnectDiscovery, WedgeForensics, PlayerMixing, PlayerMenu).\n\n### Removed\n- Excluded Pixie, WireGuard, SGWGABI.h, SpeedPitch*, SGSingEngine*, and SGMusicSpectrum.x.",
-          "downloadURL": "https://github.com/Xues-1/taurus-automix/releases/download/v2.3.0/Taurus-2.3.0.ipa",
-          "size": 145277137,
-          "minOSVersion": "16.1"
-        },
-        {
-          "version": "9.2.0",
-          "buildVersion": "920002054",
-          "date": "2026-12-15T12:24:16Z",
-          "localizedDescription": "Taurus v2.2.0\n\n### Additions\n- **Core & Kit Performance (`v1.0.2-beta.3` sync):** Batched Mach-O rebinding (`SGRebind`), hot-path preference/localization/glass caching (`SGPrefs`, `SGLocalize`, `SGGlass`), GPU fluid ink sampling (`SGRFluidGPU`, `SGRBackdropInk`), and offscreen/background idle-work suspension.\n- **Rolling Time Digits:** Added `SGRRollingDigits` with the **Rolling time digits** toggle in Player settings (`redesign.player.rollingDigits`).\n- **Apple Music Browsing & Page Visual Suite:** Ported Redesigned `Album`, `Playlist`, `CoverArt`, `Artist`, `Profile`, `Home`, `Search`, `Library`, `Navbar`, `Navigation` (`PageZoom` & dark glass popups), `Pages` (Podcast layout), `SongDNA`, `Shared/AnimatedArtwork`, and `Shared/SpotifyMetadata` (zero `Pixie`/`WireGuard` dependencies).\n- **Music App Icons & Connect Device Routing:** Added **Music app icons** (`redesign.player.musicIcons`) and **Tinted output device** (`redesign.player.litDevice`) toggles in Player settings, `PlayerRouteModel` AirPods/Beats/HomePod/CarPlay SF Symbol detection, `PlayerConnectSheet`, `PlayerConnectVolume`, `ConnectGlass`, and AI DJ footer (`DJPlayer.x`).\n- **AI DJ Settings Page:** Added dedicated **DJ** page in Taurus Settings (`SGDJSettingsPage`, `SGDJLabsSection`) for DJ queue, Next DJ Set actions, Home DJ card/button visibility, and DJ AutoMix Labs flags.\n\n### Fixes\n- Removed the `objc_getClassList` main-thread stall in Mod Settings.\n- Fixed Album/Artist/Profile header jump, back-transition, track-number alignment, and follow-button touch interception.\n- Fixed friend-share badge (`sharedBySlot`) overlap with the centered Connect glyph in the player footer.\n- Paused backdrop ink sampling when player controls auto-hide (`SGRPlayerInkHidden`) and cleared lyrics UI cleanly during `spotify:media:` AI DJ commentary.\n- Preserved all `v2.1.1` & `v2.1.2` fixes: live Play/Pause glyph sync (`SGRGlyph` + `PlayerControls.x`), Shuffle toggle state (`RadioModes.m` + `PlayerQueue.m`), left-side mini",
-          "downloadURL": "https://github.com/Xues-1/taurus-automix/releases/download/v2.2.0/Taurus-2.2.0.ipa",
-          "size": 132898536,
-          "minOSVersion": "16.1"
-        },
-        {
-          "version": "9.2.0",
-          "buildVersion": "920002054",
-          "date": "2026-12-08T02:57:46Z",
-          "localizedDescription": "v2.1.2 — Phase 2 Fixes: Play/Pause Icon, Shuffle Toggle & Mini-Bar Morph\n\nPatch release on Spotify `9.1.90` (`feat/super-taurus` @ `816e7d9`, built with **FLEX** enabled for on-device inspection via `pymobiledevice3`).\n\n### Fixes\n- **Redesigned Play / Pause Icon Freeze (`SGRGlyph.m`, `PlayerControls.x`):**\n  - Replaced `setSymbolImage:withContentTransition:` in `SGRGlyphView -setSymbol:animated:` with a cross-dissolve `UIView` transition that always updates `self.image`, calls `sizeToFit`, recenters on the button, and marks `setNeedsDisplay` so the Play/Pause icon reliably switches between `play.fill` and `pause.fill`.\n  - Updated `PlayerControls.x` to prefer `SGPublishedPlayer() ?: SGPlayer()` and re-suppress any recreated full-size disc `UIImageView` while keeping the glyph on top during `refreshPlayGlyph:`.\n- **Shuffle Stuck \"ON\" (`RadioModes.m`, `PlayerQueue.m`):**\n  - Updated `RadioModes.m` so shuffle commands (`setShufflingContext:` and combined `setOptions:loggingParams:`) attach `ESPCommandOptions.overrideRestrictions = YES` when `disallowTogglingShuffleReasons` is empty under Spoof Premium (such as `context_patched` playlists), while still respecting any explicit non-radio restrictions.\n  - Updated the Apple Music Queue Shuffle toggle in `PlayerQueue.m` to target `(SGPublishedPlayer() ?: SGPlayer())`.\n- **Swipe-Down Mini-Bar Artwork Direction (`NowPlayingBar.x`):**\n  - Fixed `restyleCardContent:` overwriting `sg_cardArtwork` with right-side `36–48 pt` views by excluding `UIControl`/`UILabel` views and selecting the leading-most square artwork view in the leading half of the card (and `sg_mini.cover` when docked), so swiping down shrinks the cover onto the **left** side of the mini-bar.",
-          "downloadURL": "https://github.com/Xues-1/taurus-automix/releases/download/v2.1.2/Taurus-2.1.2.ipa",
-          "size": 132193678,
+          "date": "2026-12-15T12:52:45Z",
+          "localizedDescription": "Base Spotify v9.2.0 IPA\n\nDecrypted Spotify 9.2.0 base IPA",
+          "downloadURL": "https://github.com/Xues-1/taurus-automix/releases/download/base-ipa-9.2.0/com.spotify.client-9.2.0-Decrypted.ipa",
+          "size": 151692406,
           "minOSVersion": "16.1"
         }
       ]
