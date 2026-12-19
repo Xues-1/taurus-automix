@@ -160,10 +160,8 @@ void SGAutoMixUpdateTransitionFacts(id state, SGTransitionKind kind, BOOL timesK
         sg_engineOverride = nil;
     } else {
         NSArray *identity = @[fromURI, uid(track) ?: NSNull.null, toURI, uid(next) ?: NSNull.null];
-        SGTransitionKind visualKind = (kind == SGTransitionKindDualDeck || kind == SGTransitionKindEchoOut)
-            ? SGTransitionKindCrossfade : kind;
         sg_engineOverride = [[SGTransitionFacts alloc] initWithIdentity:identity
-                                                                   kind:visualKind
+                                                                   kind:kind
                                                              timesKnown:timesKnown
                                                                outStart:outStart
                                                                  outEnd:outEnd
@@ -215,7 +213,7 @@ void SGAutoMixRefreshTransition(void) {
         SGAutoMixDualDeckCurrentWindow(&ddFrom, &ddTo, &ddOutStart, &ddOutEnd, &ddInStart, &ddInEnd) &&
         [ddFrom isEqualToString:fromURI] && [ddTo isEqualToString:toURI]) {
         facts = [[SGTransitionFacts alloc] initWithIdentity:@[fromURI, fromUID, toURI, toUID]
-                                                       kind:SGTransitionKindCrossfade
+                                                       kind:SGTransitionKindDualDeck
                                                  timesKnown:YES
                                                    outStart:ddOutStart
                                                      outEnd:ddOutEnd

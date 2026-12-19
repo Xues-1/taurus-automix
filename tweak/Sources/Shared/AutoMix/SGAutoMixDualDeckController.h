@@ -10,6 +10,8 @@ FOUNDATION_EXPORT void SGAutoMixDualDeckArm(NSString *fromURI,
                                             NSString *toPath,
                                             double blendSeconds);
 
+FOUNDATION_EXPORT void SGAutoMixDualDeckSyncPosition(double posSec);
+
 FOUNDATION_EXPORT void SGAutoMixDualDeckDisarm(void);
 FOUNDATION_EXPORT void SGAutoMixDualDeckAbortNow(void);
 FOUNDATION_EXPORT BOOL SGAutoMixDualDeckIsActive(void);

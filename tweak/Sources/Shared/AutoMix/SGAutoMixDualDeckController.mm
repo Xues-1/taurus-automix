@@ -155,6 +155,8 @@ struct DualDeckContext {
     std::atomic<bool> handoverMatchReady{false};
     std::atomic<bool> handoverMatchLocked{false};
     std::atomic<bool> flushRingsRequested{false};
+    std::atomic<int64_t> framesUntilMix{0};
+    std::atomic<double> outStartSec{0.0};
 
     SGAutoMixAbortState abortState;
     SGAutoMixDualDeckEngine engine;
@@ -333,11 +335,25 @@ static void drainRing(SGAudioRingBuffer *ring) {
 }
 
 static bool sg_dualDeckPrePull(UInt32 frames, AudioBufferList *data, OSStatus *status) {
-    const int phaseInt = g_ctx.phase.load(std::memory_order_acquire);
+    int phaseInt = g_ctx.phase.load(std::memory_order_acquire);
     if (phaseInt == static_cast<int>(DualDeckPhase::Idle) ||
-        phaseInt == static_cast<int>(DualDeckPhase::Armed) ||
         !data || data->mNumberBuffers < 2 || frames == 0) {
         return false; // 100% bit-exact passthrough
+    }
+
+    if (phaseInt == static_cast<int>(DualDeckPhase::Armed)) {
+        const int64_t rem = g_ctx.framesUntilMix.fetch_sub(static_cast<int64_t>(frames), std::memory_order_acq_rel) - static_cast<int64_t>(frames);
+        if (rem > 0) {
+            return false; // 100% bit-exact passthrough until outStartSec
+        }
+        int expected = static_cast<int>(DualDeckPhase::Armed);
+        const int nextPhase = static_cast<int>(g_ctx.localTrackA.load(std::memory_order_relaxed)
+                                               ? DualDeckPhase::EntryFade
+                                               : DualDeckPhase::Blending);
+        if (!g_ctx.phase.compare_exchange_strong(expected, nextPhase, std::memory_order_acq_rel)) {
+            return false;
+        }
+        phaseInt = nextPhase;
     }
 
     const size_t n = std::min<size_t>(frames, kRenderScratchFrames);
@@ -517,8 +533,9 @@ void SGAutoMixDualDeckArm(NSString *fromURI,
                           NSString *toPath,
                           double blendSeconds) {
     SGAutoMixDualDeckSetupObservers();
-    if (!toPath.length) return;
+    if (!toPath.length || fromDuration <= 0.0 || blendSeconds <= 0.0) return;
 
+    const NSTimeInterval armUptime = NSProcessInfo.processInfo.systemUptime;
     g_ctx.producerStop.store(true, std::memory_order_release);
     const uint64_t gen = g_ctx.generation.fetch_add(1, std::memory_order_acq_rel) + 1;
     const uint64_t ep = g_ctx.abortState.bumpEpoch();
@@ -577,13 +594,16 @@ void SGAutoMixDualDeckArm(NSString *fromURI,
         }
         g_ctx.engine.stretcherB().prime(readDecodedCallback, &srcB, inCueFrame, ratio);
 
-        g_ctx.abortState.beginBlend(ep, sr);
-        g_ctx.phase.store(static_cast<int>(hasLocalA ? DualDeckPhase::EntryFade : DualDeckPhase::Blending),
-                          std::memory_order_release);
         const double outStartSec = static_cast<double>(tMixFrame) / sr;
         const double outEndSec = outStartSec + blendSeconds;
         const double inStartSec = static_cast<double>(inCueFrame) / sr;
         const double inEndSec = inStartSec + blendSeconds;
+        const double livePos = fromPos + std::max(0.0, NSProcessInfo.processInfo.systemUptime - armUptime);
+        const int64_t waitFrames = std::max<int64_t>(0, static_cast<int64_t>(std::llround((outStartSec - livePos) * sr)));
+        g_ctx.outStartSec.store(outStartSec, std::memory_order_release);
+        g_ctx.framesUntilMix.store(waitFrames, std::memory_order_release);
+        g_ctx.abortState.beginBlend(ep, sr);
+        g_ctx.phase.store(static_cast<int>(DualDeckPhase::Armed), std::memory_order_release);
         setWindowMetadata(fURI, tURI, outStartSec, outEndSec, inStartSec, inEndSec);
 
         std::vector<float> lA(kRingMaxFrames), rA(kRingMaxFrames);
@@ -652,7 +672,19 @@ void SGAutoMixDualDeckArm(NSString *fromURI,
         srcA.close();
         srcB.close();
         clearWindowMetadata();
+        int armedPhase = static_cast<int>(DualDeckPhase::Armed);
+        g_ctx.phase.compare_exchange_strong(armedPhase, static_cast<int>(DualDeckPhase::Idle), std::memory_order_acq_rel);
     });
+}
+
+void SGAutoMixDualDeckSyncPosition(double posSec) {
+    if (!isfinite(posSec) || posSec < 0.0) return;
+    if (g_ctx.phase.load(std::memory_order_acquire) != static_cast<int>(DualDeckPhase::Armed)) return;
+    const double sr = g_ctx.sampleRate;
+    if (sr <= 0.0) return;
+    const double outStart = g_ctx.outStartSec.load(std::memory_order_acquire);
+    const int64_t waitFrames = std::max<int64_t>(0, static_cast<int64_t>(std::llround((outStart - posSec) * sr)));
+    g_ctx.framesUntilMix.store(waitFrames, std::memory_order_release);
 }
 
 void SGAutoMixDualDeckDisarm(void) {

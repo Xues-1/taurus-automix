@@ -197,19 +197,30 @@ static void apply(void) {
     BOOL beat = SGAutoMixUsesBeatMatching();
     BOOL nativeAutomixOn = readBool(sg_preferences, @"audioAutomix");
 
+    SEL durSel = NSSelectorFromString(@"duration");
+    double duration = [sg_state respondsToSelector:durSel] ? ((double (*)(id, SEL))objc_msgSend)(sg_state, durSel) : 0;
+    if (!isfinite(duration) || duration < 0) duration = 0;
+
+    NSString *curTitle = metadata(track)[@"title"] ?: @"";
+    NSString *nextTitle = metadata(nextTrack)[@"title"] ?: @"";
+    double nextDuration = [nextTrack respondsToSelector:durSel] ? ((double (*)(id, SEL))objc_msgSend)(nextTrack, durSel) : 0;
+    NSString *toPath = (beat && !planned && SGAutoMixDualDeckEnabled() && !SGSingOn() && nextURI.length)
+        ? SGLosslessStoreFile(nextURI, nextTitle, nextDuration) : nil;
+    BOOL dualDeckEligible = (toPath.length > 0);
+
     NSString *blendReason = nil;
     BOOL isClash = NO;
     NSInteger blendSecs = SGAutoMixBlendSeconds();
-    if (beat && !planned) {
+    if (beat && !planned && !dualDeckEligible) {
         blendSecs = SGAutoMixAdaptiveBlendSeconds(track, nextTrack, blendSecs, &blendReason, &isClash);
     }
-    BOOL echoMode = (beat && !planned && isClash && SGAutoMixEchoOutEnabled());
+    BOOL echoMode = (beat && !planned && !dualDeckEligible && isClash && SGAutoMixEchoOutEnabled());
     if (echoMode) blendSecs = 1;
 
     BOOL desiredAutomix = beat || nativeAutomixOn;
-    BOOL fade = !(beat && planned);
+    BOOL fade = !(beat && planned) && !dualDeckEligible;
     NSInteger time = (beat && planned) ? readTime(sg_preferences) : (fade ? blendSecs * 1000 : 0);
-    if (beat && !planned && nativeAutomixOn && time <= 0) {
+    if (beat && !planned && !dualDeckEligible && nativeAutomixOn && time <= 0) {
         time = readTime(sg_preferences);
     }
     NSString *signature = [NSString stringWithFormat:@"%d:%d:%ld", desiredAutomix, fade, (long)time];
@@ -228,10 +239,6 @@ static void apply(void) {
         sg_lastWriteTime = nowTime;
     }
 
-    SEL durSel = NSSelectorFromString(@"duration");
-    double duration = [sg_state respondsToSelector:durSel] ? ((double (*)(id, SEL))objc_msgSend)(sg_state, durSel) : 0;
-    if (!isfinite(duration) || duration < 0) duration = 0;
-
     if (beat && planned) {
         // Strict Tier 1 DSP bypass: never layer custom DSP over Spotify's native beat-matched mix
         SGAutoMixEchoOutDSPDisarm();
@@ -240,23 +247,18 @@ static void apply(void) {
         SGAutoMixUpdateTransitionFacts(sg_state, SGTransitionKindSpotifyAutomix, NO, 0, 0, 0, 0);
         setStatus(@"Tier 1 · Spotify beat-matched");
     } else if (beat && SGAutoMixDualDeckEnabled() && !SGSingOn()) {
-        NSString *curURI = SGURIString(get(track, @"URI")) ?: @"";
-        NSString *nextURI = SGURIString(get(nextTrack, @"URI")) ?: @"";
-        NSString *curTitle = metadata(track)[@"title"] ?: @"";
-        NSString *nextTitle = metadata(nextTrack)[@"title"] ?: @"";
-        SEL nextDurSel = NSSelectorFromString(@"duration");
-        double nextDuration = [nextTrack respondsToSelector:nextDurSel] ? ((double (*)(id, SEL))objc_msgSend)(nextTrack, nextDurSel) : 0;
-        NSString *toPath = nextURI.length ? SGLosslessStoreFile(nextURI, nextTitle, nextDuration) : nil;
-        if (toPath.length > 0) {
+        if (dualDeckEligible) {
             SGAutoMixEchoOutDSPDisarm();
             BOOL paused = [sg_state respondsToSelector:@selector(isPaused)] && [(SPTPlayerState *)sg_state isPaused];
             double pos = paused ? [(SPTPlayerState *)sg_state positionAsOfTimestamp] : [(SPTPlayerState *)sg_state position];
             NSString *pairKey = [NSString stringWithFormat:@"T2|%@|%@", curURI, nextURI];
-            if (!paused && (duration <= 0 || (duration - pos) > 1.5)) {
+            if (!paused && duration > 1.5 && (duration - pos) > 1.5) {
                 if (![pairKey isEqualToString:sg_armedPairKey]) {
                     NSString *fromPath = curURI.length ? SGLosslessStoreFile(curURI, curTitle, duration) : nil;
                     SGAutoMixDualDeckArm(curURI, fromPath, duration, pos, nextURI, toPath, blendSecs);
                     sg_armedPairKey = [pairKey copy];
+                } else {
+                    SGAutoMixDualDeckSyncPosition(pos);
                 }
             } else if (paused) {
                 SGAutoMixDualDeckDisarm();

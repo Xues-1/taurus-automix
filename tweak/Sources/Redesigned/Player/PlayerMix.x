@@ -722,7 +722,8 @@ static BOOL mixIsInactive(void) {
 }
 
 - (void)readTracks:(SPTPlayerState *)state {
-    if (!sg_artworkOn || !_plan.timesKnown || _plan.kind != SGTransitionKindCrossfade) return;
+    BOOL timedBlend = _plan.kind == SGTransitionKindCrossfade || _plan.kind == SGTransitionKindDualDeck || _plan.kind == SGTransitionKindEchoOut;
+    if (!sg_artworkOn || !_plan.timesKnown || !timedBlend) return;
     SPTPlayerTrack *incoming = nil;
     if (_occurrence == _watchOccurrence && SGRMixTrackIs(state.track, _plan.fromURI, _plan.fromUID)) {
         _fromAlbum = SGTrackAlbumURI(state.track) ?: _fromAlbum;
@@ -804,7 +805,8 @@ static BOOL mixIsInactive(void) {
 }
 
 - (void)adopt:(SGTransitionFacts *)facts {
-    BOOL usable = sg_artworkOn && facts.kind == SGTransitionKindCrossfade && facts.timesKnown && facts.outEnd > facts.outStart && facts.inEnd > facts.inStart;
+    BOOL timedBlend = facts.kind == SGTransitionKindCrossfade || facts.kind == SGTransitionKindDualDeck || facts.kind == SGTransitionKindEchoOut;
+    BOOL usable = sg_artworkOn && timedBlend && facts.timesKnown && facts.outEnd > facts.outStart && facts.inEnd > facts.inStart;
     if (playing(facts.fromURI, facts.fromUID) && _watchOccurrence != _occurrence) {
         _watchOccurrence = _occurrence;
         _anchor = nil;

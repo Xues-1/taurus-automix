@@ -223,6 +223,12 @@ static NSString *blendInto(SPTPlayerTrack *next) {
     if (!SGRMixShowsQueue() || !facts || !SGRMixTrackIs(SGPlayerState().track, facts.fromURI, facts.fromUID)
         || !SGRMixTrackIs(next, facts.toURI, facts.toUID)) return nil;
     if (facts.kind == SGTransitionKindSpotifyAutomix) return SGL(@"settings.player.queue.blend.spotify", @"Spotify AutoMix");
+    if (facts.kind == SGTransitionKindDualDeck) {
+        return facts.timesKnown
+            ? [NSString stringWithFormat:SGL(@"settings.player.queue.blend.dualdeck", @"Dual-Deck, %ld s"), lround(MAX(0.0, facts.outEnd - facts.outStart))]
+            : SGL(@"settings.player.queue.blend.dualdeck.plain", @"Dual-Deck");
+    }
+    if (facts.kind == SGTransitionKindEchoOut) return SGL(@"settings.player.queue.blend.echoout", @"Echo-Out");
     SGTransitionSettings settings;
     if (facts.kind != SGTransitionKindCrossfade || !SGTransitionSettingsRead(&settings)) return nil;
     return [NSString stringWithFormat:SGL(@"settings.player.queue.blend.crossfade", @"Crossfade, %ld s"), lround(settings.milliseconds / 1000.0)];
